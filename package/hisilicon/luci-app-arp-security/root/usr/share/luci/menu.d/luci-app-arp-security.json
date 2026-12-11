@@ -1,0 +1,13 @@
+{
+	"admin/network/arp_security": {
+		"title": "Arp Security",
+		"order": "1",
+		"action": {
+			"type": "view",
+			"path": "arp_security"
+		},
+		"depends": {
+			"acl": [ "luci-app-arp-security" ]
+		}
+	}
+}

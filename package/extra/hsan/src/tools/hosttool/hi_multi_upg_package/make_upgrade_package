@@ -1,0 +1,75 @@
+#! /bin/sh
+
+HI_CHIP_NAME=$1
+HI_PRODUCT_CLASS=$2
+HI_BUILD_TYPE=$3
+HI_CUR_DIR=$4
+
+HI_ROOT_DIR=${HI_CUR_DIR}
+HI_TMP_TOOL_DIR=${HI_ROOT_DIR}/tmp/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/tools
+HI_OUTPUT_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/images
+HI_UPG_IMG_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/images/upgrade_pkg
+
+echo "---------------package_upgrade_file------------------------"
+
+if [ ! -d "$HI_UPG_IMG_DIR" ];then
+mkdir $HI_UPG_IMG_DIR
+fi
+
+HSAN_VERSION_INFO_XML=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/rootfs/config/conf/cfm/sysinfo.xml
+
+SOFTWARE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sdk_version | cut -d "\"" -f 2`
+PKG_RELEASE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sw_version | cut -d "\"" -f 2`
+VENDOR_ID=`cat ${HSAN_VERSION_INFO_XML} | grep vendor_id | cut -d "\"" -f 2`
+
+if [ "${SOFTWARE_VERSION}" == "" ];then
+    SOFTWARE_VERSION="V1.0"
+fi
+if [ "${PKG_RELEASE_VERSION}" == "" ];then
+    PKG_RELEASE_VERSION="V1.0"
+fi
+if [ "${VENDOR_ID}" == "" ];then
+    VENDOR_ID="HSAN"
+fi
+
+SIGNATURE_KEY_PEM=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/privatekey.pem
+CONFIG_UBOOT_PARAM="-t 20001 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/hi_uboot.bin"
+if [[ $HI_CHIP_NAME =~ tiangong0|tiangong2 ]];then
+    CONFIG_KERNEL_PARAM="-t 20002 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/hi_fip.bin"
+else
+    CONFIG_KERNEL_PARAM="-t 20002 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/kernel.images"
+fi
+CONFIG_ROOTFS_PARAM="-t 20003 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/rootfs.rw.img"
+if [ -f ${HI_OUTPUT_DIR}/fwk.jffs2 ]; then
+    CONFIG_FWK_PARAM="-t 20006 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/fwk.jffs2"
+else
+    CONFIG_FWK_PARAM=""
+fi
+CONFIG_INI_FILE="-t 30001 v1.0 ${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/config_${HI_CHIP_NAME}.ini"
+
+PKGER_TOOLS=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/hi_pkger
+MULTI_PKGER_TOOLS=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/hi_multiupg_ini
+SHARDING_TOOLS=${HI_TMP_TOOL_DIR}/hosttool/hi_shardingimage/hi_shardingimage
+
+# 升级文件 uboot+kernel+rootfs
+UPGRADE_FILE_PKG="${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM}"
+
+# 签名升级文件 V1.1.0.AA.BB1.bin
+${PKGER_TOOLS} -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION}1 \
+        -s -k ${SIGNATURE_KEY_PEM} ${UPGRADE_FILE_PKG} -o ${HI_UPG_IMG_DIR}/${PKG_RELEASE_VERSION}1.bin -a
+# 未签名升级文件 V1.1.0.AA.BB.bin
+${PKGER_TOOLS} -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+        ${UPGRADE_FILE_PKG} -o ${HI_UPG_IMG_DIR}/${PKG_RELEASE_VERSION}.bin -a
+
+# 组播升级升级文件 xxx_multi_upg.bin + xxx_multi_upg.ini
+${PKGER_TOOLS} -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+       ${CONFIG_INI_FILE} ${UPGRADE_FILE_PKG} -o ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.bin -a
+${MULTI_PKGER_TOOLS} ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.bin ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.ini
+
+# 用于ont升级的分片文件，分片大小为15M
+UPGFILE_SIZE=$(stat --format=%s "${HI_UPG_IMG_DIR}/${PKG_RELEASE_VERSION}.bin")
+${SHARDING_TOOLS} ${HI_UPG_IMG_DIR}/${PKG_RELEASE_VERSION}.bin 15 $UPGFILE_SIZE
+
+cp ${HI_ROOT_DIR}/tmp/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/image_sharding_length*.bin ${HI_UPG_IMG_DIR}
+
+echo "---------------package_upgrade_file succ------------------------"

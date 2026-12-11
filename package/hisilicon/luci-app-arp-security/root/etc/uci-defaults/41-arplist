@@ -1,0 +1,11 @@
+#!/bin/sh
+
+uci -q batch <<-EOT
+	delete firewall.arplist
+	set firewall.arplist=include
+	set firewall.arplist.type=script
+	set firewall.arplist.path=/sbin/setArpRules.sh
+	commit firewall
+EOT
+
+exit 0

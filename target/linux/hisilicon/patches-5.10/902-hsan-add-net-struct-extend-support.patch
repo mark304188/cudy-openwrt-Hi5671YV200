@@ -1,0 +1,139 @@
+diff -urN a/arch/arm/mach-hisi/Kconfig b/arch/arm/mach-hisi/Kconfig
+--- a/arch/arm/mach-hisi/Kconfig	2024-11-20 21:40:00.565706244 +0800
++++ b/arch/arm/mach-hisi/Kconfig	2024-11-20 21:42:54.334988244 +0800
+@@ -13,6 +13,11 @@
+ 	bool
+ 	default y
+ 
++config HSAN_NET_STRUCT_EXT
++	bool
++	depends on HSAN
++	default y
++
+ if ARCH_HISI
+ 
+ menu "Hisilicon platform type"
+@@ -96,6 +101,7 @@
+ 	bool "Hisilicon EMEI family"
+ 	depends on ARCH_MULTI_V7
+ 	select HSAN
++	select HSAN_NET_STRUCT_EXT
+ 	select ARM_GIC
+ 	select ARCH_SPARSEMEM_ENABLE
+ 	select HAVE_ARM_TWD
+@@ -111,6 +117,7 @@
+ 	bool "Hisilicon LUOFU family"
+ 	depends on ARCH_MULTI_V7
+ 	select HSAN
++	select HSAN_NET_STRUCT_EXT
+ 	select ARM_GIC
+ 	select ARCH_SPARSEMEM_ENABLE
+ 	select HAVE_ARM_TWD
+@@ -147,6 +154,7 @@
+ 	bool "Hisilicon HSAN kernel unify"
+ 	depends on ARCH_MULTI_V7
+ 	select HSAN
++	select HSAN_NET_STRUCT_EXT
+ 	select ARM_GIC
+ 	select ARM_GIC_V3
+ 	select ARCH_SPARSEMEM_ENABLE
+diff -urN a/include/linux/netdevice.h b/include/linux/netdevice.h
+--- a/include/linux/netdevice.h	2024-11-20 21:40:02.207719576 +0800
++++ b/include/linux/netdevice.h	2024-11-20 21:44:37.473175137 +0800
+@@ -2272,6 +2272,9 @@
+ 
+ 	/* protected by rtnl_lock */
+ 	struct bpf_xdp_entity	xdp_state[__MAX_XDP_MODE];
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[40];
++#endif
+ };
+ #define to_net_dev(d) container_of(d, struct net_device, dev)
+ 
+diff -urN a/include/linux/skbuff.h b/include/linux/skbuff.h
+--- a/include/linux/skbuff.h	2024-11-20 21:40:02.236719811 +0800
++++ b/include/linux/skbuff.h	2024-11-20 21:44:54.414861306 +0800
+@@ -998,7 +998,9 @@
+ 		__u64		mark2;
+ 		__u64		reserved_tailroom2;
+ 	};
+-	char		domain_name[40];        /* store dns for ipset match */
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[32];
++#endif
+ #endif
+ };
+ 
+diff -urN a/include/net/netfilter/nf_conntrack.h b/include/net/netfilter/nf_conntrack.h
+--- a/include/net/netfilter/nf_conntrack.h	2024-11-20 21:40:02.252719941 +0800
++++ b/include/net/netfilter/nf_conntrack.h	2024-11-20 21:45:08.131986868 +0800
+@@ -116,6 +116,9 @@
+ 	unsigned char dpi_dscp[IP_CT_DIR_MAX];
+ 	u_int32_t app_ctrl_log;
+ 	u_int32_t app_ctrl_log_down;
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[32];
++#endif
+ #endif
+ };
+ 
+diff -urN a/include/net/netfilter/nf_conntrack_tuple.h b/include/net/netfilter/nf_conntrack_tuple.h
+--- a/include/net/netfilter/nf_conntrack_tuple.h	2024-11-20 21:40:02.252719941 +0800
++++ b/include/net/netfilter/nf_conntrack_tuple.h	2024-11-20 21:45:18.240235380 +0800
+@@ -119,6 +119,9 @@
+ struct nf_conntrack_tuple_hash {
+ 	struct hlist_nulls_node hnnode;
+ 	struct nf_conntrack_tuple tuple;
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[12];
++#endif
+ };
+ 
+ static inline bool __nf_ct_tuple_src_equal(const struct nf_conntrack_tuple *t1,
+diff -urN a/include/net/netns/conntrack.h b/include/net/netns/conntrack.h
+--- a/include/net/netns/conntrack.h	2024-11-20 21:40:02.253719950 +0800
++++ b/include/net/netns/conntrack.h	2024-11-20 21:45:36.418595233 +0800
+@@ -124,5 +124,8 @@
+ #if defined(CONFIG_NF_CONNTRACK_LABELS)
+ 	unsigned int		labels_used;
+ #endif
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[16];
++#endif
+ };
+ #endif
+diff -urN a/include/net/netns/ipv4.h b/include/net/netns/ipv4.h
+--- a/include/net/netns/ipv4.h	2024-11-20 21:40:02.253719950 +0800
++++ b/include/net/netns/ipv4.h	2024-11-20 21:45:48.208370398 +0800
+@@ -227,5 +227,8 @@
+ 
+ 	atomic_t	rt_genid;
+ 	siphash_key_t	ip_id_key;
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[12];
++#endif
+ };
+ #endif
+diff -urN a/net/bridge/br_private.h b/net/bridge/br_private.h
+--- a/net/bridge/br_private.h	2024-11-20 21:40:02.418721289 +0800
++++ b/net/bridge/br_private.h	2024-11-20 21:46:03.094535820 +0800
+@@ -214,6 +214,9 @@
+ 		};
+ 		struct rcu_head			rcu;
+ 	};
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[12];
++#endif
+ };
+ 
+ #define MDB_PG_FLAGS_PERMANENT	BIT(0)
+@@ -350,6 +353,9 @@
+ 
+ 	struct bridge_stp_xstats	stp_xstats;
+ 	struct net_bridge_port_offload	offload;
++#ifdef CONFIG_HSAN_NET_STRUCT_EXT
++	char reserved[12];
++#endif
+ };
+ 
+ #define kobj_to_brport(obj)	container_of(obj, struct net_bridge_port, kobj)

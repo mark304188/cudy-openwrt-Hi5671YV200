@@ -1,0 +1,13 @@
+Index: firewall4-2022-10-18-7ae5e14b/root/etc/init.d/firewall
+===================================================================
+--- firewall4-2022-10-18-7ae5e14b.orig/root/etc/init.d/firewall
++++ firewall4-2022-10-18-7ae5e14b/root/etc/init.d/firewall
+@@ -405,6 +405,8 @@ reload_service() {
+     config_load firewall
+     config_foreach add_refresh_task rule
+     config_foreach add_refresh_task nat
++    [ -f /etc/init.d/ipsec ] && /etc/init.d/ipsec reload
++    [ -f /etc/init.d/chilli ] && etc/init.d/chilli restart
+ }
+ 
+ boot() {

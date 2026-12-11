@@ -1,0 +1,30 @@
+diff -Nur a/scripts/Makefile.build b/scripts/Makefile.build
+--- a/scripts/Makefile.build	2024-12-26 10:38:36.487823733 +0800
++++ b/scripts/Makefile.build	2024-12-26 10:38:12.856674942 +0800
+@@ -41,6 +41,9 @@
+ # The filename Kbuild has precedence over Makefile
+ kbuild-dir := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
+ kbuild-file := $(if $(wildcard $(kbuild-dir)/Kbuild),$(kbuild-dir)/Kbuild,$(kbuild-dir)/Makefile)
++ifdef CONFIG_HSAN
++kbuild-file := $(if $(wildcard $(obj)/Kbuild),$(obj)/Kbuild,$(kbuild-file))
++endif
+ include $(kbuild-file)
+ 
+ include scripts/Makefile.lib
+diff -Nur a/scripts/Makefile.modpost b/scripts/Makefile.modpost
+--- a/scripts/Makefile.modpost	2024-12-26 10:39:23.076083187 +0800
++++ b/scripts/Makefile.modpost	2024-12-26 10:41:35.457771939 +0800
+@@ -87,7 +87,13 @@
+ src := $(obj)
+ 
+ # Include the module's Makefile to find KBUILD_EXTRA_SYMBOLS
++ifdef CONFIG_HSAN
++# preferentially use Kbuild in obj
++include $(if $(wildcard $(obj)/Kbuild), $(obj)/Kbuild, \
++	$(if $(wildcard $(src)/Kbuild), $(src)/Kbuild, $(src)/Makefile))
++else
+ include $(if $(wildcard $(src)/Kbuild), $(src)/Kbuild, $(src)/Makefile)
++endif
+ 
+ # modpost option for external modules
+ MODPOST += -e

@@ -1,0 +1,679 @@
+diff -rupN ebtables-old/extensions/ebt_cfe.c ebtables-new/extensions/ebt_cfe.c
+--- ebtables-old/extensions/ebt_cfe.c	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/extensions/ebt_cfe.c	2025-07-07 16:07:58.105169739 +0800
+@@ -0,0 +1,161 @@
++/* ebt_cfe */
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++#include "../include/ebtables_u.h"
++#include <linux/netfilter_bridge/ebt_cfe.h>
++
++#define FWD_STRING     '1'
++#define ACC_STRING     '2'
++#define QID_IDX        '3'
++#define PQ_VAL         '4'
++#define GRO_ID         '5'
++#define SPRI_VAL       '6'
++
++#define OPT_FWD_STRING 0x01
++#define OPT_ACC_STRING 0x02
++#define OPT_QID_IDX    0x04
++#define OPT_PQ_VAL     0x08
++#define OPT_GRO_ID     0x10
++#define OPT_SPRI_VAL   0x20
++
++static struct option opts[] =
++{
++    { "fwd", required_argument, NULL, FWD_STRING },
++    { "acc", required_argument, NULL, ACC_STRING },
++    { "qid", required_argument, NULL, QID_IDX },
++    { "pq",  required_argument, NULL, PQ_VAL },
++    { "gro_id", required_argument, NULL, OPT_GRO_ID },
++    { "spri", required_argument, NULL, SPRI_VAL },
++    { 0 }
++};
++
++static void print_help()
++{
++	printf("cfe qos target options:\n"
++           "  --fwd accept or drop, accept by default\n"
++           "  --acc yes or no, yes by default\n"
++           "  --qid must allocate first, as index specify a qid entry\n"
++           "  --pq  specify pq modify value, in range [0,7]\n"
++           "  --gro_id specify a gro id\n"
++           "  --spri specify outer 802.1p, in range [0,7]\n"
++           "\n");
++    return;
++}
++
++static void init(struct ebt_entry_target *target)
++{
++    struct ebt_cfe_info *info = (struct ebt_cfe_info *)target->data;
++
++    strncpy(info->fwd, "accept", FWD_MAX_LEN - 1);
++    strncpy(info->acc, "yes",    ACC_MAX_LEN - 1);
++    info->qid = HI_CFE_INVALID_QID;
++    info->pq  = HI_CFE_INVALID_PQ;
++    info->gro_id = HI_CFE_INVALID_GRO_ID;
++    info->spri = HI_CFE_INVALID_SPRI;
++    return;
++}
++
++static int parse(int c, char **argv, int argc, const struct ebt_u_entry *entry,
++                 unsigned int *flags, struct ebt_entry_target **target)
++{
++	struct ebt_cfe_info *info = (struct ebt_cfe_info *)(*target)->data;
++	char *end = 0;
++
++	switch (c) {
++    	case FWD_STRING:
++            ebt_check_option2(flags, OPT_FWD_STRING);
++    		strncpy(info->fwd, (char *)optarg, FWD_MAX_LEN - 1);
++            break;
++    	case ACC_STRING:
++            ebt_check_option2(flags, OPT_ACC_STRING);
++    		strncpy(info->acc, (char *)optarg, ACC_MAX_LEN - 1);
++    		break;
++    	case QID_IDX:
++            ebt_check_option2(flags, OPT_QID_IDX);
++            info->qid = strtoul(optarg, end, 0);
++    		break;
++    	case PQ_VAL:
++            ebt_check_option2(flags, OPT_PQ_VAL);
++            info->pq = strtoul(optarg, end, 0);
++    		break;
++    	case GRO_ID:
++            ebt_check_option2(flags, OPT_GRO_ID);
++            info->gro_id = strtoul(optarg, end, 0);
++    		break;
++    	case SPRI_VAL:
++            ebt_check_option2(flags, OPT_SPRI_VAL);
++            info->spri = strtoul(optarg, end, 0);
++    		break;
++    	default:
++    		return 0;
++	}
++	return 1;
++}
++
++static void final_check(const struct ebt_u_entry *entry, const struct ebt_entry_target *target,
++                        const char *name, unsigned int hookmask, unsigned int time)
++{
++    return;
++}
++
++static void print(const struct ebt_u_entry *entry, const struct ebt_entry_target *target)
++{
++    char pq[6] = {0};
++    char spri[6] = {0};
++    char gro[6] = {0};
++    struct ebt_cfe_info *info = (struct ebt_cfe_info *)target->data;
++
++    if (info->pq >= HI_CFE_INVALID_PQ){
++        sprintf(pq, "no");
++    }else {
++        sprintf(pq, "%u", info->pq);
++    }
++
++    if (info->gro_id >= HI_CFE_INVALID_GRO_ID){
++        sprintf(gro, "no");
++    }else {
++        sprintf(gro, "%u", info->gro_id);
++    }
++
++    if (info->spri >= HI_CFE_INVALID_SPRI){
++        sprintf(spri, "no");
++    }else {
++        sprintf(spri, "%u", info->spri);
++    }
++
++	printf(" fwd:%s acc:%s qid:%u pq:%s gro:%s spri:%s",
++	    info->fwd, info->acc, info->qid, pq, gro, spri);
++    return;
++}
++
++static int compare(const struct ebt_entry_target *t1, const struct ebt_entry_target *t2)
++{
++    struct ebt_cfe_info *info1 = (struct ebt_cfe_info *)t1->data;
++    struct ebt_cfe_info *info2 = (struct ebt_cfe_info *)t2->data;
++
++    if (memcmp(info1, info2, sizeof(struct ebt_cfe_info)) == 0)
++        return 1;
++    else
++        return 0;
++}
++
++static struct ebt_u_target cfe_target =
++{
++    .name        = EBT_CFE_TARGET,
++    .size        = sizeof(struct ebt_cfe_info),
++    .help        = print_help,
++    .init        = init,
++    .parse       = parse,
++    .final_check = final_check,
++    .print       = print,
++    .compare     = compare,
++    .extra_ops   = opts,
++};
++
++__attribute__((constructor)) static void extension_init(void)
++{
++    ebt_register_target(&cfe_target);
++}
+diff -rupN ebtables-old/extensions/ebt_domain.c ebtables-new/extensions/ebt_domain.c
+--- ebtables-old/extensions/ebt_domain.c	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/extensions/ebt_domain.c	2025-07-07 16:07:58.113169706 +0800
+@@ -0,0 +1,166 @@
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++#include <ctype.h>
++#include "../include/ebtables_u.h"
++#include "../include/ethernetdb.h"
++#include <linux/netfilter_bridge/ebt_domain.h>
++
++#define DOMAIN_NAME '1'
++#define MATCH_MODE '2'
++#define MATCH_DIR '3'
++#define MATCH_TYPE '4'
++#define FILTER_INDEX '5'
++#define FILTER_MODE '6'
++#define MATCH_INDEX '7'
++
++static struct option opts[] = {
++	{"name",         required_argument, NULL, DOMAIN_NAME},
++	{"match-mode",   required_argument, NULL, MATCH_MODE},
++	{"match-dir",    required_argument, NULL, MATCH_DIR},
++	{"match-type",   required_argument, NULL, MATCH_TYPE},
++	{"filter-index", required_argument, NULL, FILTER_INDEX},
++	{"filter-mode",  required_argument, NULL, FILTER_MODE},
++	{"match-index",   required_argument, NULL, MATCH_INDEX},
++	{ 0 }
++};
++
++static void print_help()
++{
++	printf("domain match options:\n"
++	       "--match-dir  DIR    IP address of Domain in direction(1 for up, 2 for "
++	       "down, 3 for both(default)\n"
++	       "--match-type TYPE   Match type, 1 for ip address in NO DNS Pkt , 2 "
++	       "domain name in DNS pkt, 3 for both(default) and 4 for dns filter\n"
++	       "--match-mode MODE   Match mode, 0 for full match(default), 1 for sub match, 2 for right match \n"
++	       "--name NAME    Match a domain name in dns reply pkt\n"
++	       "--filter-index FILTER_INDEX DNS filter index, 0xffffffff(default)\n"
++	       "--filter-mode  FILTER_MODE  DNS filter mode, 0 for blacklist(default), 1 for whitelist\n"
++		   "--match-index  match_index\n");
++}
++
++static void init(struct ebt_entry_match *match)
++{
++	ebt_domain_info *domaininfo = (ebt_domain_info *)match->data;
++
++	domaininfo->domain_name[0] = 0;
++	domaininfo->match_dir = 3;
++	domaininfo->match_mode = 0;
++	domaininfo->match_type = 3;
++	domaininfo->dnsfilter_index = 0xffffffff;
++	domaininfo->dnsfilter_mode = 0;
++	domaininfo->match_index = 0;
++}
++
++#define OPT_NAME 0x1
++#define OPT_MATCH_MODE 0x2
++#define OPT_MATCH_DIR 0x4
++#define OPT_MATCH_TYPE 0x8
++#define OPT_MATCH_FILTER_INDEX 0x10
++#define OPT_MATCH_FILTER_MODE 0x20
++#define OPT_MATCH_INDEX 0x40
++
++static int parse(int c, char **argv, int argc, const struct ebt_u_entry *entry,
++		 unsigned int *flags, struct ebt_entry_match **match)
++{
++	ebt_domain_info *domaininfo = (ebt_domain_info *)(*match)->data;
++
++	char *end = 0;
++	switch (c) {
++	case DOMAIN_NAME:
++		ebt_check_option2(flags, OPT_NAME);
++		printf("%s %d domain_name = %s para = %s, %p\n", __func__, __LINE__,
++		       domaininfo->domain_name, optarg, optarg);
++		strncpy(domaininfo->domain_name, (char *)optarg,
++			sizeof(domaininfo->domain_name));
++		break;
++
++	case MATCH_MODE:
++		ebt_check_option2(flags, OPT_MATCH_MODE);
++		printf("%s %d domain_name = %s para = %s, %p\n", __func__, __LINE__,
++		       domaininfo->domain_name, optarg, optarg);
++		domaininfo->match_mode = strtoul(optarg, &end, 10);
++		break;
++
++	case MATCH_DIR:
++		ebt_check_option2(flags, OPT_MATCH_DIR);
++		domaininfo->match_dir = strtoul(optarg, &end, 10);
++		break;
++
++	case MATCH_TYPE:
++		ebt_check_option2(flags, OPT_MATCH_TYPE);
++		domaininfo->match_type = strtoul(optarg, &end, 10);
++		break;
++
++	case FILTER_INDEX:
++		ebt_check_option2(flags, OPT_MATCH_FILTER_INDEX);
++		domaininfo->dnsfilter_index = strtoul(optarg, &end, 10);
++		break;
++
++	case FILTER_MODE:
++		ebt_check_option2(flags, OPT_MATCH_FILTER_MODE);
++		domaininfo->dnsfilter_mode = strtoul(optarg, &end, 10);
++		break;
++
++	case MATCH_INDEX:
++		ebt_check_option2(flags, OPT_MATCH_INDEX);
++		domaininfo->match_index = strtoul(optarg, &end, 10);
++	break;
++
++	default:
++		return 0;
++	}
++	return 1;
++}
++
++static void final_check(const struct ebt_u_entry *entry,
++			const struct ebt_entry_match *match, const char *name,
++			unsigned int hookmask, unsigned int time)
++{}
++
++static void print(const struct ebt_u_entry *entry,
++		  const struct ebt_entry_match *match)
++{
++	ebt_domain_info *domaininfo = (ebt_domain_info *)match->data;
++
++	printf("domain:name %s", domaininfo->domain_name);
++	printf(" dir %d", domaininfo->match_dir);
++	printf(" mode %d", domaininfo->match_mode);
++	printf(" type %d", domaininfo->match_type);
++	if (domaininfo->dnsfilter_index != 0xFFFFFFFF) {
++		printf(" filter index %d", domaininfo->dnsfilter_index);
++		printf(" filter mode %d", domaininfo->dnsfilter_mode);
++	}
++	if (domaininfo->match_index)
++		printf(" match_index 0x%x", domaininfo->match_index);
++}
++
++static int compare(const struct ebt_entry_match *m1,
++		   const struct ebt_entry_match *m2)
++{
++	ebt_domain_info *info1 = (ebt_domain_info *)m1->data;
++	ebt_domain_info *info2 = (ebt_domain_info *)m2->data;
++
++	if (memcmp(info1, info2, sizeof(ebt_domain_info)) == 0)
++		return 1;
++	else
++		return 0;
++}
++
++static struct ebt_u_match domain_match = {
++	.name = "DOMAIN",
++	.size = sizeof(ebt_domain_info),
++	.help = print_help,
++	.init = init,
++	.parse = parse,
++	.final_check = final_check,
++	.print = print,
++	.compare = compare,
++	.extra_ops = opts,
++};
++
++__attribute__((constructor)) static void extension_init(void)
++{
++	ebt_register_match(&domain_match);
++}
+diff -rupN ebtables-old/extensions/ebt_domain_tgt.c ebtables-new/extensions/ebt_domain_tgt.c
+--- ebtables-old/extensions/ebt_domain_tgt.c	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/extensions/ebt_domain_tgt.c	2025-07-07 16:07:58.125169655 +0800
+@@ -0,0 +1,111 @@
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++#include "../include/ebtables_u.h"
++#include <linux/netfilter_bridge/ebt_domain_tgt.h>
++
++#define REPLY_IP     '1'
++#define REPLY_IPV6   '2'
++
++static const struct option opts[] =
++{
++	{ "dnsreply-ip" ,        required_argument, 0, REPLY_IP},
++	{ "dnsreply-ipv6" ,      required_argument, 0, REPLY_IPV6},
++	{ 0 }
++};
++
++static void print_help()
++{
++	printf(
++	"dnsreply target options:\n"
++	" --dnsreply-ip          : ACCEPT, DROP, RETURN or CONTINUE\n"
++	" --dnsreply-ipv6        : ACCEPT, DROP, RETURN or CONTINUE\n"
++	"                                 (standard target is DROP)\n");
++}
++
++static void init(struct ebt_entry_target *target)
++{
++	struct ebt_dnsreply_info *replyinfo =
++		(struct ebt_dnsreply_info *)target->data;
++
++	memset(replyinfo->ip, 0, MAX_IP_STR_LEN);
++	memset(replyinfo->ipv6, 0, MAX_IPV6_STR_LEN);
++
++	return;
++}
++
++#define OPT_REPLY_IP       0x01
++#define OPT_REPLY_IPV6     0x02
++static int parse(int c, char **argv, int argc,
++   const struct ebt_u_entry *entry, unsigned int *flags,
++   struct ebt_entry_target **target)
++{
++	struct ebt_dnsreply_info *replyinfo =
++		(struct ebt_dnsreply_info *)(*target)->data;
++
++	switch (c) {
++	case REPLY_IP:
++		ebt_check_option2(flags, OPT_REPLY_IP);
++		strncpy(replyinfo->ip, (char *)optarg, MAX_IP_STR_LEN - 1);
++		break;
++
++	case REPLY_IPV6:
++		ebt_check_option2(flags, OPT_REPLY_IPV6);
++		strncpy(replyinfo->ipv6, (char *)optarg, MAX_IPV6_STR_LEN - 1);
++		break;
++
++	default:
++		return 0;
++	}
++
++	return 1;
++}
++
++static void final_check(const struct ebt_u_entry *entry,
++   const struct ebt_entry_target *target, const char *name,
++   unsigned int hookmask, unsigned int time)
++{
++	return;
++}
++
++static void print(const struct ebt_u_entry *entry,
++   const struct ebt_entry_target *target)
++{
++	struct ebt_dnsreply_info *replyinfo =
++		(struct ebt_dnsreply_info *)target->data;
++
++	printf("--dnsreply-ip:%s ", replyinfo->ip);
++	printf("--dnsreply-ipv6:%s ", replyinfo->ipv6);
++
++	return;
++}
++
++static int compare(const struct ebt_entry_target *t1,
++   const struct ebt_entry_target *t2)
++{
++	struct ebt_dnsreply_info *replyinfo1 = (struct ebt_dnsreply_info *)t1->data;
++	struct ebt_dnsreply_info *replyinfo2 = (struct ebt_dnsreply_info *)t2->data;
++
++	return ((0 == memcmp(replyinfo1->ip, replyinfo2->ip, MAX_IP_STR_LEN)) ||
++			(0 == memcmp(replyinfo1->ipv6, replyinfo2->ipv6, MAX_IPV6_STR_LEN)));
++}
++
++static struct ebt_u_target dnsreply_target =
++{
++	.name		= "dnsreply",
++	.size		= sizeof(struct ebt_dnsreply_info),
++	.help		= print_help,
++	.init		= init,
++	.parse		= parse,
++	.final_check	= final_check,
++	.print		= print,
++	.compare	= compare,
++	.extra_ops	= opts,
++};
++
++__attribute__((constructor)) static void extension_init(void)
++{
++	ebt_register_target(&dnsreply_target);
++}
++
+diff -rupN ebtables-old/extensions/ebt_traffic.c ebtables-new/extensions/ebt_traffic.c
+--- ebtables-old/extensions/ebt_traffic.c	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/extensions/ebt_traffic.c	2025-07-07 16:07:58.133169622 +0800
+@@ -0,0 +1,103 @@
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++#include "../include/ebtables_u.h"
++#include <linux/netfilter_bridge/ebt_traffic.h>
++
++#define TRAFFIC_INDEX '1'
++#define TRAFFIC_MODE '2'
++
++static struct option opts[] = {
++	{ "index", required_argument, 0, TRAFFIC_INDEX},
++	{ "mode",  required_argument, 0, TRAFFIC_MODE},
++	{ 0 }
++};
++
++static void print_help()
++{
++	printf("TAFFIC target options:\n"
++	       "  --index INDEX    The index of rule ,this will return to APP\n"
++	       "TAFFIC target options:\n"
++	       "  --mode MODE     0: http process 1: mirror process 2:qos 3: monitor "
++	       "4:monitor 5 vpn\n"
++	       "\n");
++}
++
++static void init(struct ebt_entry_target *target)
++{
++	struct ebt_traffic_info *trafficinfo =
++		(struct ebt_traffic_info *)target->data;
++
++	trafficinfo->index = 0;
++	trafficinfo->mode = 0;
++	return;
++}
++
++#define OPT_TRAFFIC_INDEX 0x01
++#define OPT_TRAFFIC_MODE 0x02
++static int parse(int c, char **argv, int argc, const struct ebt_u_entry *entry,
++		 unsigned int *flags, struct ebt_entry_target **target)
++{
++	struct ebt_traffic_info *trafficinfo =
++		(struct ebt_traffic_info *)(*target)->data;
++	char *end = 0;
++
++	switch (c) {
++	case TRAFFIC_INDEX:
++		ebt_check_option2(flags, OPT_TRAFFIC_INDEX);
++		trafficinfo->index = strtoul(optarg, end, 0);
++		break;
++
++	case TRAFFIC_MODE:
++		ebt_check_option2(flags, OPT_TRAFFIC_MODE);
++		trafficinfo->mode = strtoul(optarg, end, 0);
++		break;
++	default:
++		return 0;
++	}
++	return 1;
++}
++
++static void final_check(const struct ebt_u_entry *entry,
++			const struct ebt_entry_target *target, const char *name,
++			unsigned int hookmask, unsigned int time)
++{}
++
++static void print(const struct ebt_u_entry *entry,
++		  const struct ebt_entry_target *target)
++{
++	struct ebt_traffic_info *trafficinfo =
++		(struct ebt_traffic_info *)target->data;
++
++	printf("--mode %d --index %d ", trafficinfo->mode, trafficinfo->index);
++}
++
++static int compare(const struct ebt_entry_target *t1,
++		   const struct ebt_entry_target *t2)
++{
++	struct ebt_traffic_info *info1 = (struct ebt_traffic_info *)t1->data;
++	struct ebt_traffic_info *info2 = (struct ebt_traffic_info *)t2->data;
++
++	if (memcmp(info1, info2, sizeof(struct ebt_traffic_info)) == 0)
++		return 1;
++	else
++		return 0;
++}
++
++static struct ebt_u_target traffic_target = {
++	.name = "TRAFFIC",
++	.size = sizeof(struct ebt_traffic_info),
++	.help = print_help,
++	.init = init,
++	.parse = parse,
++	.final_check = final_check,
++	.print = print,
++	.compare = compare,
++	.extra_ops = opts,
++};
++
++__attribute__((constructor)) static void extension_init(void)
++{
++	ebt_register_target(&traffic_target);
++}
+diff -rupN ebtables-old/include/linux/netfilter_bridge/ebt_cfe2.h ebtables-new/include/linux/netfilter_bridge/ebt_cfe2.h
+--- ebtables-old/include/linux/netfilter_bridge/ebt_cfe2.h	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/include/linux/netfilter_bridge/ebt_cfe2.h	2025-07-07 16:08:26.741051660 +0800
+@@ -0,0 +1,25 @@
++#ifndef BRIDGE_EBT_CFE_H
++#define BRIDGE_EBT_CFE_H
++
++#define HI_CFE_INVALID_PQ 8
++#define HI_CFE_INVALID_SPRI 8
++#define HI_CFE_INVALID_WAN_ID 8
++
++enum {
++	FWD_ACC_DISABLE = 0x1,
++	FWD_CNT_ENABLE = (0x1 << 1),
++	FWD_DSCP_M_ENABLE = (0x1 << 2),
++};
++
++struct ebt_cfe_info {
++	unsigned short cfe_id;
++	unsigned short fwd_flag;
++	unsigned int rate;
++	unsigned char pq;
++	unsigned char wan_id;
++	unsigned char spri;
++	unsigned char dscp;
++};
++#define EBT_CFE_TARGET "cfe2"
++
++#endif
+diff -rupN ebtables-old/include/linux/netfilter_bridge/ebt_cfe.h ebtables-new/include/linux/netfilter_bridge/ebt_cfe.h
+--- ebtables-old/include/linux/netfilter_bridge/ebt_cfe.h	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/include/linux/netfilter_bridge/ebt_cfe.h	2025-07-07 16:08:26.749051628 +0800
+@@ -0,0 +1,24 @@
++#ifndef __LINUX_BRIDGE_EBT_CFE_H
++#define __LINUX_BRIDGE_EBT_CFE_H
++
++
++#define HI_CFE_INVALID_QID     0
++#define HI_CFE_INVALID_PQ      8
++#define HI_CFE_INVALID_GRO_ID  0
++#define HI_CFE_INVALID_SPRI    8
++
++#define FWD_MAX_LEN  8
++#define ACC_MAX_LEN  4
++
++struct ebt_cfe_info {
++    char  fwd[FWD_MAX_LEN]; // accept or drop
++    char  acc[ACC_MAX_LEN]; // yes or no
++    unsigned short qid;
++    unsigned char pq;
++    unsigned char gro_id;
++    unsigned char spri;
++    unsigned char rsv[3];
++};
++#define EBT_CFE_TARGET "cfe"
++
++#endif
+diff -rupN ebtables-old/include/linux/netfilter_bridge/ebt_domain.h ebtables-new/include/linux/netfilter_bridge/ebt_domain.h
+--- ebtables-old/include/linux/netfilter_bridge/ebt_domain.h	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/include/linux/netfilter_bridge/ebt_domain.h	2025-07-07 16:08:26.757051595 +0800
+@@ -0,0 +1,31 @@
++#ifndef BRIDGE_EBT_DOMAIN_H
++#define BRIDGE_EBT_DOMAIN_H
++
++typedef struct ebt_domain_info_st {
++#define DOMAIN_NAME_LEN 256
++	char domain_name[DOMAIN_NAME_LEN];
++#define DIR_UP 0x01
++#define DIR_DOWN 0x02
++#define DIR_BOTH 0x03
++	uint8_t match_dir; /* 配置域名对应IP为源IP/目的IP/不区分 */
++
++#define FULL_MATCH 0		  // 域名完全相同
++#define SUB_MATCH 1			  // 配置的域名是报文域名的一个子串
++#define RIGHT_MATCH 2		  // 右对齐匹配
++	uint8_t match_mode; /* 匹配模式 */
++
++#define MATCH_IP 0x01
++#define MATCH_DOMAIN 0x02
++#define MATCH_BOTH 0x03
++	uint8_t match_type; /* 匹配报文type */
++
++	uint32_t dnsfilter_index;
++#define DNS_BLACK 0
++#define DNS_WHITE 1
++	uint32_t dnsfilter_mode;
++	uint32_t match_index; /* 匹配index，高位字节(16bit)为业务标识，低位字节(16bit)为数据位 */
++} ebt_domain_info;
++
++#define EBT_DOMAIN_MATCH "DOMAIN"
++
++#endif
+diff -rupN ebtables-old/include/linux/netfilter_bridge/ebt_domain_tgt.h ebtables-new/include/linux/netfilter_bridge/ebt_domain_tgt.h
+--- ebtables-old/include/linux/netfilter_bridge/ebt_domain_tgt.h	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/include/linux/netfilter_bridge/ebt_domain_tgt.h	2025-07-07 16:08:26.757051595 +0800
+@@ -0,0 +1,12 @@
++#ifndef BRIDGE_EBT_DOMAIN_TGT_H
++#define BRIDGE_EBT_DOMAIN_TGT_H
++
++#define MAX_IP_STR_LEN    16
++#define MAX_IPV6_STR_LEN  48
++
++struct ebt_dnsreply_info {
++	unsigned char ip[MAX_IP_STR_LEN];
++	unsigned char ipv6[MAX_IPV6_STR_LEN];
++};
++
++#endif //BRIDGE_EBT_DOMAIN_TGT_H
+diff -rupN ebtables-old/include/linux/netfilter_bridge/ebt_traffic.h ebtables-new/include/linux/netfilter_bridge/ebt_traffic.h
+--- ebtables-old/include/linux/netfilter_bridge/ebt_traffic.h	1970-01-01 08:00:00.000000000 +0800
++++ ebtables-new/include/linux/netfilter_bridge/ebt_traffic.h	2025-07-07 16:08:26.769051547 +0800
+@@ -0,0 +1,10 @@
++#ifndef BRIDGE_EBT_TRAFFIC_H
++#define BRIDGE_EBT_TRAFFIC_H
++
++struct ebt_traffic_info {
++	int index;
++	int mode;
++};
++#define EBT_TRAFFIC_TARGET "TRAFFIC"
++
++#endif

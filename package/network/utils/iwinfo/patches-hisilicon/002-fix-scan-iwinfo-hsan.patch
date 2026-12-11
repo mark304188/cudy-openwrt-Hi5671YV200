@@ -1,0 +1,23 @@
+diff -urN a/iwinfo_nl80211.c b/iwinfo_nl80211.c
+--- a/iwinfo_nl80211.c	2025-03-26 10:35:52.510883886 +0800
++++ b/iwinfo_nl80211.c	2025-03-26 10:37:18.432627380 +0800
+@@ -642,9 +642,6 @@
+ 	int cmd;
+ 	va_list ap;
+ 
+-	if (nl80211_subscribe(family, group))
+-		return -ENOENT;
+-
+ 	cb = nl_cb_alloc(NL_CB_DEFAULT);
+ 
+  	if (!cb)
+@@ -2657,6 +2654,9 @@
+ {
+ 	struct nl80211_scanlist sl = { .e = (struct iwinfo_scanlist_entry *)buf };
+ 
++	if (nl80211_subscribe("nl80211", "scan"))
++		goto out;
++
+ 	if (nl80211_request(ifname, NL80211_CMD_TRIGGER_SCAN, 0, NULL, NULL))
+ 		goto out;
+ 

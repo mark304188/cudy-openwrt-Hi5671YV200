@@ -1,0 +1,412 @@
+diff -urN a/include/linux/if_bridge.h b/include/linux/if_bridge.h
+--- a/include/linux/if_bridge.h	2025-01-20 16:09:46.033122378 +0800
++++ b/include/linux/if_bridge.h	2025-01-20 16:31:18.315129621 +0800
+@@ -57,7 +57,9 @@
+ #define BR_MRP_LOST_CONT	BIT(18)
+ #define BR_MRP_LOST_IN_CONT	BIT(19)
+ #define BR_BPDU_FILTER		BIT(20)
++#ifndef CONFIG_HSAN
+ #define BR_OFFLOAD		BIT(21)
++#endif
+ 
+ #define BR_DEFAULT_AGEING_TIME	(300 * HZ)
+ 
+diff -urN a/net/bridge/br.c b/net/bridge/br.c
+--- a/net/bridge/br.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br.c	2025-01-20 16:37:00.123633820 +0800
+@@ -18,7 +18,9 @@
+ #include <net/switchdev.h>
+ 
+ #include "br_private.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ /*
+  * Handle changes in state of network devices enslaved to a bridge.
+@@ -333,9 +335,11 @@
+ 	if (err)
+ 		goto err_out;
+ 
++#ifndef CONFIG_HSAN
+ 	err = br_offload_init();
+ 	if (err)
+ 		goto err_out0;
++#endif
+ 
+ 	err = register_pernet_subsys(&br_net_ops);
+ 	if (err)
+@@ -380,8 +384,10 @@
+ err_out2:
+ 	unregister_pernet_subsys(&br_net_ops);
+ err_out1:
++#ifndef CONFIG_HSAN
+ 	br_offload_fini();
+ err_out0:
++#endif
+ 	br_fdb_fini();
+ err_out:
+ 	stp_proto_unregister(&br_stp_proto);
+@@ -403,7 +409,9 @@
+ #if IS_ENABLED(CONFIG_ATM_LANE)
+ 	br_fdb_test_addr_hook = NULL;
+ #endif
++#ifndef CONFIG_HSAN
+ 	br_offload_fini();
++#endif
+ 	br_fdb_fini();
+ }
+ 
+diff -urN a/net/bridge/br_device.c b/net/bridge/br_device.c
+--- a/net/bridge/br_device.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_device.c	2025-01-20 16:39:09.319838485 +0800
+@@ -537,8 +537,10 @@
+ 	br->bridge_hello_time = br->hello_time = 2 * HZ;
+ 	br->bridge_forward_delay = br->forward_delay = 15 * HZ;
+ 	br->bridge_ageing_time = br->ageing_time = BR_DEFAULT_AGEING_TIME;
++#ifndef CONFIG_HSAN 
+ 	br->offload_cache_size = 128;
+ 	br->offload_cache_reserved = 8;
++#endif
+ 	dev->max_mtu = ETH_MAX_MTU;
+ 
+ 	br_netfilter_rtable_init(br);
+diff -urN a/net/bridge/br_fdb.c b/net/bridge/br_fdb.c
+--- a/net/bridge/br_fdb.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_fdb.c	2025-01-20 16:57:17.485685996 +0800
+@@ -23,7 +23,9 @@
+ #include <net/switchdev.h>
+ #include <trace/events/bridge.h>
+ #include "br_private.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ static const struct rhashtable_params br_fdb_rht_params = {
+ 	.head_offset = offsetof(struct net_bridge_fdb_entry, rhnode),
+@@ -661,8 +663,10 @@
+ 		fdb->key.vlan_id = vid;
+ 		fdb->flags = flags;
+ 		fdb->updated = fdb->used = jiffies;
++#ifndef CONFIG_HSAN
+ 		INIT_HLIST_HEAD(&fdb->offload_in);
+ 		INIT_HLIST_HEAD(&fdb->offload_out);
++#endif
+ 		if (rhashtable_lookup_insert_fast(&br->fdb_hash_tbl,
+ 						  &fdb->rhnode,
+ 						  br_fdb_rht_params)) {
+@@ -884,7 +888,9 @@
+ 	struct sk_buff *skb;
+ 	int err = -ENOBUFS;
+ 
++#ifndef CONFIG_HSAN
+ 	br_offload_fdb_update(fdb);
++#endif
+ 
+ 	if (swdev_notify)
+ 		br_switchdev_fdb_notify(br, fdb, type);
+diff -urN a/net/bridge/br_forward.c b/net/bridge/br_forward.c
+--- a/net/bridge/br_forward.c	2025-01-20 16:09:46.309122856 +0800
++++ b/net/bridge/br_forward.c	2025-01-20 16:58:29.137687174 +0800
+@@ -16,7 +16,10 @@
+ #include <linux/if_vlan.h>
+ #include <linux/netfilter_bridge.h>
+ #include "br_private.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
++
+ 
+ /* Don't forward packets to originating port or forwarding disabled */
+ static inline int should_deliver(const struct net_bridge_port *p,
+@@ -33,7 +36,9 @@
+ 
+ int br_dev_queue_push_xmit(struct net *net, struct sock *sk, struct sk_buff *skb)
+ {
++#ifndef CONFIG_HSAN
+ 	br_offload_output(skb);
++#endif
+ 
+ 	skb_push(skb, ETH_HLEN);
+ 	if (!is_skb_forwardable(skb->dev, skb))
+diff -urN a/net/bridge/br_if.c b/net/bridge/br_if.c
+--- a/net/bridge/br_if.c	2025-01-20 16:09:46.309122856 +0800
++++ b/net/bridge/br_if.c	2025-01-20 17:03:11.665718409 +0800
+@@ -25,7 +25,9 @@
+ #include <net/net_namespace.h>
+ 
+ #include "br_private.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ /*
+  * Determine initial path cost based on speed.
+@@ -429,7 +431,11 @@
+ 	p->path_cost = port_cost(dev);
+ 	p->priority = 0x8000 >> BR_PORT_BITS;
+ 	p->port_no = index;
++#ifdef CONFIG_HSAN
++	p->flags = BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD;
++#else
+ 	p->flags = BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_OFFLOAD;
++#endif
+ 	br_init_port(p);
+ 	br_set_state(p, BR_STATE_DISABLED);
+ 	br_stp_port_timer_init(p);
+@@ -780,8 +786,10 @@
+ 	if (mask & BR_NEIGH_SUPPRESS)
+ 		br_recalculate_neigh_suppress_enabled(br);
+ 
++#ifndef CONFIG_HSAN
+ 	if (mask & BR_OFFLOAD)
+ 		br_offload_port_state(p);
++#endif
+ }
+ 
+ bool br_port_flag_is_set(const struct net_device *dev, unsigned long flag)
+diff -urN a/net/bridge/br_input.c b/net/bridge/br_input.c
+--- a/net/bridge/br_input.c	2025-01-20 16:09:46.309122856 +0800
++++ b/net/bridge/br_input.c	2025-01-20 17:04:51.085770598 +0800
+@@ -22,7 +22,9 @@
+ #include <linux/rculist.h>
+ #include "br_private.h"
+ #include "br_private_tunnel.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ #ifdef CONFIG_HSAN
+ static hi_br_input_rx_grp_handle g_rx_grp_handle = NULL;
+@@ -194,7 +196,9 @@
+ 			dst->used = now;
+ 		br_forward(dst->dst, skb, local_rcv, false);
+ 	} else {
++#ifndef CONFIG_HSAN
+ 		br_offload_skb_disable(skb);
++#endif
+ 		if (!mcast_hit) {
+ 			br_flood(br, skb, pkt_type, local_rcv, false);
+ 		} else {
+@@ -317,8 +321,10 @@
+ 	memset(skb->cb, 0, sizeof(struct br_input_skb_cb));
+ 
+ 	p = br_port_get_rcu(skb->dev);
++#ifndef CONFIG_HSAN
+ 	if (br_offload_input(p, skb))
+ 		return RX_HANDLER_CONSUMED;
++#endif
+ 
+ 	if (p->flags & BR_VLAN_TUNNEL) {
+ 		if (br_handle_ingress_vlan_tunnel(skb, p,
+diff -urN a/net/bridge/br_private.h b/net/bridge/br_private.h
+--- a/net/bridge/br_private.h	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_private.h	2025-01-20 17:08:17.905925709 +0800
+@@ -206,7 +206,9 @@
+ 	/* write-heavy members should not affect lookups */
+ 	unsigned long			updated ____cacheline_aligned_in_smp;
+ 	unsigned long			used;
+-
++#ifdef CONFIG_HSAN
++	struct rcu_head			rcu;
++#else
+ 	union {
+ 		struct {
+ 			struct hlist_head		offload_in;
+@@ -214,6 +216,7 @@
+ 		};
+ 		struct rcu_head			rcu;
+ 	};
++#endif
+ #ifdef CONFIG_HSAN_NET_STRUCT_EXT
+ 	char reserved[12];
+ #endif
+@@ -289,11 +292,13 @@
+ 	struct rcu_head			rcu;
+ };
+ 
++#ifndef CONFIG_HSAN
+ struct net_bridge_port_offload {
+ 	struct rhashtable		rht;
+ 	struct work_struct		gc_work;
+ 	bool				enabled;
+ };
++#endif
+ 
+ struct net_bridge_port {
+ 	struct net_bridge		*br;
+@@ -352,7 +357,9 @@
+ 	u16				backup_redirected_cnt;
+ 
+ 	struct bridge_stp_xstats	stp_xstats;
++#ifndef CONFIG_HSAN
+ 	struct net_bridge_port_offload	offload;
++#endif
+ #ifdef CONFIG_HSAN_NET_STRUCT_EXT
+ 	char reserved[12];
+ #endif
+@@ -494,8 +501,10 @@
+ 	struct kobject			*ifobj;
+ 	u32				auto_cnt;
+ 
++#ifndef CONFIG_HSAN
+ 	u32				offload_cache_size;
+ 	u32				offload_cache_reserved;
++#endif
+ 
+ #ifdef CONFIG_NET_SWITCHDEV
+ 	int offload_fwd_mark;
+@@ -523,10 +532,13 @@
+ #ifdef CONFIG_NETFILTER_FAMILY_BRIDGE
+ 	u8 br_netfilter_broute:1;
+ #endif
++
++#ifndef CONFIG_HSAN
+ 	u8 offload:1;
+ 	u8 input_vlan_present:1;
+ 	u16 input_vlan_tag;
+ 	int input_ifindex;
++#endif
+ 
+ #ifdef CONFIG_NET_SWITCHDEV
+ 	int offload_fwd_mark;
+diff -urN a/net/bridge/br_stp.c b/net/bridge/br_stp.c
+--- a/net/bridge/br_stp.c	2025-01-20 16:09:46.309122856 +0800
++++ b/net/bridge/br_stp.c	2025-01-20 17:09:22.141983933 +0800
+@@ -12,7 +12,9 @@
+ 
+ #include "br_private.h"
+ #include "br_private_stp.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ /* since time values in bpdu are in jiffies and then scaled (1/256)
+  * before sending, make sure that is at least one STP tick.
+@@ -53,7 +55,9 @@
+ 				(unsigned int) p->port_no, p->dev->name,
+ 				br_port_state_names[p->state]);
+ 
++#ifndef CONFIG_HSAN
+ 	br_offload_port_state(p);
++#endif
+ 
+ 	if (p->br->stp_enabled == BR_KERNEL_STP) {
+ 		switch (p->state) {
+diff -urN a/net/bridge/br_sysfs_br.c b/net/bridge/br_sysfs_br.c
+--- a/net/bridge/br_sysfs_br.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_sysfs_br.c	2025-01-20 17:11:08.610088572 +0800
+@@ -18,7 +18,10 @@
+ #include <linux/sched/signal.h>
+ 
+ #include "br_private.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
++
+ 
+ #define to_bridge(cd)	((struct net_bridge *)netdev_priv(to_net_dev(cd)))
+ 
+@@ -843,6 +846,7 @@
+ static DEVICE_ATTR_RW(vlan_stats_per_port);
+ #endif
+ 
++#ifndef CONFIG_HSAN
+ static ssize_t offload_cache_size_show(struct device *d,
+ 				       struct device_attribute *attr,
+ 				       char *buf)
+@@ -874,6 +878,7 @@
+ 	return store_bridge_parm(d, buf, len, br_offload_set_cache_reserved);
+ }
+ static DEVICE_ATTR_RW(offload_cache_reserved);
++#endif
+ 
+ static struct attribute *bridge_attrs[] = {
+ 	&dev_attr_forward_delay.attr,
+@@ -929,8 +934,10 @@
+ 	&dev_attr_vlan_stats_enabled.attr,
+ 	&dev_attr_vlan_stats_per_port.attr,
+ #endif
++#ifndef CONFIG_HSAN
+ 	&dev_attr_offload_cache_size.attr,
+ 	&dev_attr_offload_cache_reserved.attr,
++#endif
+ 	NULL
+ };
+ 
+diff -urN a/net/bridge/br_sysfs_if.c b/net/bridge/br_sysfs_if.c
+--- a/net/bridge/br_sysfs_if.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_sysfs_if.c	2025-01-20 17:12:12.958156068 +0800
+@@ -234,7 +234,9 @@
+ BRPORT_ATTR_FLAG(neigh_suppress, BR_NEIGH_SUPPRESS);
+ BRPORT_ATTR_FLAG(isolated, BR_ISOLATED);
+ BRPORT_ATTR_FLAG(bpdu_filter, BR_BPDU_FILTER);
++#ifndef CONFIG_HSAN
+ BRPORT_ATTR_FLAG(offload, BR_OFFLOAD);
++#endif
+ 
+ #ifdef CONFIG_BRIDGE_IGMP_SNOOPING
+ static ssize_t show_multicast_router(struct net_bridge_port *p, char *buf)
+@@ -289,7 +291,9 @@
+ 	&brport_attr_isolated,
+ 	&brport_attr_bpdu_filter,
+ 	&brport_attr_backup_port,
++#ifndef CONFIG_HSAN
+ 	&brport_attr_offload,
++#endif
+ 	NULL
+ };
+ 
+diff -urN a/net/bridge/br_vlan_tunnel.c b/net/bridge/br_vlan_tunnel.c
+--- a/net/bridge/br_vlan_tunnel.c	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/br_vlan_tunnel.c	2025-01-20 17:13:43.294255369 +0800
+@@ -15,7 +15,9 @@
+ 
+ #include "br_private.h"
+ #include "br_private_tunnel.h"
++#ifndef CONFIG_HSAN
+ #include "br_private_offload.h"
++#endif
+ 
+ static inline int br_vlan_tunid_cmp(struct rhashtable_compare_arg *arg,
+ 				    const void *ptr)
+@@ -181,7 +183,9 @@
+ 	skb_dst_drop(skb);
+ 
+ 	__vlan_hwaccel_put_tag(skb, p->br->vlan_proto, vlan->vid);
++#ifndef CONFIG_HSAN
+ 	br_offload_skb_disable(skb);
++#endif
+ 
+ 	return 0;
+ }
+@@ -205,7 +209,9 @@
+ 	if (err)
+ 		return err;
+ 
++#ifndef CONFIG_HSAN
+ 	br_offload_skb_disable(skb);
++#endif
+ 	tunnel_dst = rcu_dereference(vlan->tinfo.tunnel_dst);
+ 	if (tunnel_dst && dst_hold_safe(&tunnel_dst->dst))
+ 		skb_dst_set(skb, &tunnel_dst->dst);
+diff -urN a/net/bridge/Makefile b/net/bridge/Makefile
+--- a/net/bridge/Makefile	2025-01-20 16:09:46.301122843 +0800
++++ b/net/bridge/Makefile	2025-01-20 17:17:37.970532656 +0800
+@@ -5,11 +5,15 @@
+ 
+ obj-$(CONFIG_BRIDGE) += bridge.o
+ 
+-bridge-y	:= br.o br_device.o br_fdb.o br_forward.o br_if.o br_input.o br_offload.o \
++bridge-y	:= br.o br_device.o br_fdb.o br_forward.o br_if.o br_input.o \
+ 			br_ioctl.o br_stp.o br_stp_bpdu.o \
+ 			br_stp_if.o br_stp_timer.o br_netlink.o \
+ 			br_netlink_tunnel.o br_arp_nd_proxy.o
+ 
++ifndef CONFIG_HSAN
++	bridge-y += br_offload.o
++endif
++
+ bridge-$(CONFIG_SYSFS) += br_sysfs_if.o br_sysfs_br.o
+ 
+ bridge-$(subst m,y,$(CONFIG_BRIDGE_NETFILTER)) += br_nf_core.o

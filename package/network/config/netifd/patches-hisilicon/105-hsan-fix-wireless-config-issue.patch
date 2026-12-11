@@ -1,0 +1,57 @@
+diff -urN a/wireless.c b/wireless.c
+--- a/wireless.c	2025-01-18 15:29:13.501996150 +0800
++++ b/wireless.c	2025-01-22 11:51:44.432742862 +0800
+@@ -564,6 +564,7 @@
+ 		wdev->handler_pending = false;
+ 		list_del(&wdev->handler);
+ 	}
++	netifd_log_message(L_NOTICE, "Wireless device '%s' setup timeout.\n", wdev->name);
+ 	netifd_kill_process(&wdev->script_task);
+ 	wdev->script_task.cb(&wdev->script_task, -1);
+ 	wireless_device_mark_down(wdev);
+@@ -609,6 +610,10 @@
+ 
+ 	if (wdev->cancel) {
+ 		wdev->cancel = false;
++		if (wdev->state == IFS_SETUP) { 
++			uloop_timeout_cancel(&wdev->timeout);
++			netifd_kill_process(&wdev->script_task);
++		}
+ 		__wireless_device_set_down(wdev);
+ 		return;
+ 	}
+@@ -673,6 +678,8 @@
+ 	if (wdev->config_state != IFC_NORMAL)
+ 		return;
+ 
++	netifd_log_message(L_NOTICE, "Wireless update %s config state to %u, device state %u.\n",
++		wdev->name, s, wdev->state);
+ 	wdev->config_state = s;
+ 	if (wdev->state == IFS_DOWN)
+ 		wdev_handle_config_change(wdev);
+@@ -702,7 +709,7 @@
+ 	if (blob_attr_equal(wdev->config, new_config) && wdev->disabled == disabled)
+ 		return;
+ 
+-	D(WIRELESS, "Update configuration of wireless device '%s'\n", wdev->name);
++	netifd_log_message(L_NOTICE, "Update configuration of wireless device '%s'\n", wdev->name);
+ 	free(wdev->config);
+ 	wdev->config = blob_memdup(new_config);
+ 	wdev->disabled = disabled;
+@@ -725,13 +732,13 @@
+ 	struct wireless_device *wd_new = container_of(node_new, struct wireless_device, node);
+ 
+ 	if (wd_old && wd_new) {
+-		D(WIRELESS, "Update wireless device '%s'\n", wd_old->name);
++		netifd_log_message(L_NOTICE, "Update wireless device '%s'\n", wd_old->name);
+ 		wdev_change_config(wd_old, wd_new);
+ 	} else if (wd_old) {
+-		D(WIRELESS, "Delete wireless device '%s'\n", wd_old->name);
++		netifd_log_message(L_NOTICE, "Delete wireless device '%s'\n", wd_old->name);
+ 		wdev_set_config_state(wd_old, IFC_REMOVE);
+ 	} else if (wd_new) {
+-		D(WIRELESS, "Create wireless device '%s'\n", wd_new->name);
++		netifd_log_message(L_NOTICE, "Create wireless device '%s'\n", wd_new->name);
+ 		wdev_create(wd_new);
+ 	}
+ }

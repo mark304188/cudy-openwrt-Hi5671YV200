@@ -1,0 +1,27 @@
+diff --git a/tls.c b/tls.c
+index d969b82..0dccff4 100644
+--- a/tls.c
++++ b/tls.c
+@@ -88,6 +88,14 @@ static void tls_notify_state(struct ustream *s)
+ 	uh_client_notify_state(cl);
+ }
+ 
++static void tls_notify_error(struct ustream_ssl *ssl, int error, const char *str)
++{
++	struct client *cl = container_of(ssl, struct client, ssl);
++	//fprintf(stderr, "SSL connection error(%d): %s\n", error, str);
++	cl->state = CLIENT_STATE_CLEANUP;
++	uh_client_notify_state(cl);
++}
++
+ void uh_tls_client_attach(struct client *cl)
+ {
+ 	cl->us = &cl->ssl.stream;
+@@ -95,6 +103,7 @@ void uh_tls_client_attach(struct client *cl)
+ 	cl->us->notify_read = tls_ustream_read_cb;
+ 	cl->us->notify_write = tls_ustream_write_cb;
+ 	cl->us->notify_state = tls_notify_state;
++	cl->ssl.notify_error = tls_notify_error;
+ }
+ 
+ void uh_tls_client_detach(struct client *cl)

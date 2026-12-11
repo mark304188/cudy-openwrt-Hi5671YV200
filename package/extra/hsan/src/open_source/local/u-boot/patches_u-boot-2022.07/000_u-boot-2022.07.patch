@@ -1,0 +1,2116 @@
+diff -Naur u-boot-2022.07/arch/arm/cpu/armv8/cache_v8.c tmp/arch/arm/cpu/armv8/cache_v8.c
+--- u-boot-2022.07/arch/arm/cpu/armv8/cache_v8.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/cpu/armv8/cache_v8.c	2024-04-15 10:21:45.842901853 +0800
+@@ -456,7 +456,12 @@
+  * This function needs to be inline to avoid using stack.
+  * __asm_flush_l3_dcache return status of timeout
+  */
++
++#ifdef CONFIG_HSAN
++__always_inline void flush_dcache_all(void)
++#else
+ inline void flush_dcache_all(void)
++#endif
+ {
+ 	int ret;
+ 
+@@ -684,6 +689,7 @@
+ 
+ #else	/* !CONFIG_IS_ENABLED(SYS_DCACHE_OFF) */
+ 
++#ifndef CONFIG_HSAN
+ /*
+  * For SPL builds, we may want to not have dcache enabled. Any real U-Boot
+  * running however really wants to have dcache and the MMU active. Check that
+@@ -692,6 +698,7 @@
+ #ifndef CONFIG_SPL_BUILD
+ #error Please describe your MMU layout in CONFIG_SYS_MEM_MAP and enable dcache.
+ #endif
++#endif
+ 
+ void invalidate_dcache_all(void)
+ {
+diff -Naur u-boot-2022.07/arch/arm/cpu/u-boot.lds tmp/arch/arm/cpu/u-boot.lds
+--- u-boot-2022.07/arch/arm/cpu/u-boot.lds	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/cpu/u-boot.lds	2024-04-15 10:21:45.842901853 +0800
+@@ -40,9 +40,18 @@
+ 	. = ALIGN(4);
+ 	.text :
+ 	{
++#ifdef CONFIG_HSAN
++		__init_section_start = .;
++#endif
+ 		*(.__image_copy_start)
+ 		*(.vectors)
+ 		CPUDIR/start.o (.text*)
++#ifdef CONFIG_HSAN
++		/* The secondary core boot code should be in the front of the image. */
++		*(.text.lowlevel_init*)
++		__init_section_end = .;
++		ASSERT(__init_section_end - __init_section_start <= LINUX_SMP_MAX_SIZE, "Lowlevel_init section too large");
++#endif
+ 	}
+ 
+ 	/* This needs to come before *(.text*) */
+diff -Naur u-boot-2022.07/arch/arm/include/asm/gpio.h tmp/arch/arm/include/asm/gpio.h
+--- u-boot-2022.07/arch/arm/include/asm/gpio.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/include/asm/gpio.h	2024-04-15 10:21:45.842901853 +0800
+@@ -1,4 +1,9 @@
+-#ifdef CONFIG_GPIO_EXTRA_HEADER
++#if !defined(CONFIG_ARCH_UNIPHIER) && !defined(CONFIG_ARCH_STI) && \
++	!defined(CONFIG_ARCH_K3) && !defined(CONFIG_ARCH_BCM6858) && \
++	!defined(CONFIG_ARCH_BCM63158) && !defined(CONFIG_ARCH_ROCKCHIP) && \
++	!defined(CONFIG_ARCH_LX2160A) && !defined(CONFIG_ARCH_LS1028A) && \
++	!defined(CONFIG_ARCH_LS2080A) && !defined(CONFIG_ARCH_LS1088A) && \
++	!defined(CONFIG_ARCH_ASPEED) && !defined(CONFIG_HSAN)
+ #include <asm/arch/gpio.h>
+ #endif
+ #include <asm-generic/gpio.h>
+diff -Naur u-boot-2022.07/arch/arm/include/asm/setup.h tmp/arch/arm/include/asm/setup.h
+--- u-boot-2022.07/arch/arm/include/asm/setup.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/include/asm/setup.h	2024-04-15 10:21:45.846901853 +0800
+@@ -272,3 +272,6 @@
+  * Board specified tags
+  */
+ void setup_board_tags(struct tag **in_params);
++#ifdef CONFIG_HSAN
++void setup_serial_tag(struct tag **tmp);
++#endif
+diff -Naur u-boot-2022.07/arch/arm/Kconfig tmp/arch/arm/Kconfig
+--- u-boot-2022.07/arch/arm/Kconfig	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/Kconfig	2024-04-15 10:21:45.842901853 +0800
+@@ -308,11 +308,12 @@
+ 	select SYS_CACHE_SHIFT_5
+ 	imply SYS_ARM_MMU
+ 
++#CONFIG_HSAN:LINE 261: SYS_CACHE_SHIFT_6 -> SYS_CACHE_SHIFT_5
+ config CPU_V7A
+ 	bool
+ 	select HAS_THUMB2
+ 	select HAS_VBAR
+-	select SYS_CACHE_SHIFT_6
++	select SYS_CACHE_SHIFT_5
+ 	imply SYS_ARM_MMU
+ 
+ config CPU_V7M
+@@ -432,6 +433,19 @@
+ 	  This should be enabled if U-Boot needs to communicate with system
+ 	  firmware (for example, PSCI) according to SMCCC.
+ 
++config BOOT_TEE
++	bool "Boot teeos enable"
++	default n
++	help
++	  Say y here if you want to use trust zone and boot teeos firstly,
++	  otherwise boot kernel directly in secure world.
++
++config BOOT_UNSECBOOT
++	bool "UBOOT_UNSECBOOT"
++	default n
++	help
++	  Say y here if you want to enable UBOOT_UNSECBOOT
++
+ config SEMIHOSTING
+ 	bool "Support ARM semihosting"
+ 	help
+@@ -520,11 +534,11 @@
+ 	  If the SoC's BOOT0 requires a header area filled with (magic)
+ 	  values, then choose this option, and create a file included as
+ 	  <asm/arch/boot0.h> which contains the required assembler code.
+-
++#CONFIG_HSAN:LINE 528: depends on !ARM64 || (ARM64 && (GCC_VERSION >= 90400)) -> depends on !ARM64
+ config USE_ARCH_MEMCPY
+ 	bool "Use an assembly optimized implementation of memcpy"
+ 	default y if !ARM64
+-	depends on !ARM64 || (ARM64 && (GCC_VERSION >= 90400))
++	depends on !ARM64
+ 	help
+ 	  Enable the generation of an optimized version of memcpy.
+ 	  Such an implementation may be faster under some conditions
+@@ -574,11 +588,11 @@
+ 	  Enable the generation of an optimized version of memmove.
+ 	  Such an implementation may be faster under some conditions
+ 	  but may increase the binary size.
+-
++#CONFIG_HSAN:LINE 582: depends on !ARM64 || (ARM64 && (GCC_VERSION >= 90400)) -> depends on !ARM64
+ config USE_ARCH_MEMSET
+ 	bool "Use an assembly optimized implementation of memset"
+ 	default y if !ARM64
+-	depends on !ARM64 || (ARM64 && (GCC_VERSION >= 90400))
++	depends on !ARM64
+ 	help
+ 	  Enable the generation of an optimized version of memset.
+ 	  Such an implementation may be faster under some conditions
+@@ -2085,11 +2099,73 @@
+ 	select SSCANF
+ 	imply OF_HAS_PRIOR_STAGE
+ 
++#CONFIG_HSAN:START
++config TARGET_LUOFU
++	bool "hisilicon luofu soc target"
++	select CPU_V7A
++	select SYSCON
++	  help
++	  Support for luofu platform.
++
++config TARGET_XILING
++	bool "hisilicon xiling soc target"
++	select CPU_V7A
++	select SYSCON
++	  help
++	  Support for xiling platform.
++
++config TARGET_EMEI
++	bool "hisilicon emei soc target"
++	select CPU_V7A
++	select SYSCON
++	  help
++	  Support for emei platform.
++config TARGET_QISHAN
++	bool "hisilicon qishan soc target"
++	select ARM64
++	select USB_GADGET if USB
++	select SYSCON
++	  help
++	  Support for qishan platform.
++config TARGET_JIUZHAI
++	bool "hisilicon jiuzhai soc target"
++	select ARM64
++	select USB_GADGET if USB
++	select SYSCON
++	  help
++	  Support for jiuzhai platform.
++
++config TARGET_TIANGONG2
++	bool "hisilicon tiangong2 soc target"
++	select ARM64
++	select USB_GADGET if USB
++	select SYSCON
++	  help
++	  Support for tiangong2 platform.
++
++config TARGET_TIANGONG1
++	bool "hisilicon tiangong1 soc target"
++	select CPU_V7A
++	select SYSCON
++	  help
++	  Support for tiangong1 platform.
++
++config TARGET_TIANGONG0
++	bool "hisilicon tiangong0 soc target"
++	select ARM64
++	select SYSCON
++ 	  help
++ 	  Support for tiangong0 platform.
++
++#CONFIG_HSAN:END
++
+ endchoice
+ 
+ config SUPPORT_PASSING_ATAGS
+ 	bool "Support pre-devicetree ATAG-based booting"
+-	depends on !ARM64
++##ifdef CONFIG_HSAN
++#	depends on !ARM64
++##endif
+ 	imply SETUP_MEMORY_TAGS
+ 	help
+ 	  Support for booting older Linux kernels, using ATAGs rather than
+@@ -2346,6 +2422,16 @@
+ source "board/xen/xenguest_arm64/Kconfig"
+ 
+ source "arch/arm/Kconfig.debug"
++#CONFIG_HSAN:START
++source "board/hisilicon/emei/Kconfig"
++source "board/hisilicon/qishan/Kconfig"
++source "board/hisilicon/luofu/Kconfig"
++source "board/hisilicon/xiling/Kconfig"
++source "board/hisilicon/jiuzhai/Kconfig"
++source "board/hisilicon/tiangong2/Kconfig"
++source "board/hisilicon/tiangong1/Kconfig"
++source "board/hisilicon/tiangong0/Kconfig"
++#CONFIG_HSAN:END
+ 
+ endmenu
+ 
+diff -Naur u-boot-2022.07/arch/arm/lib/bootm.c tmp/arch/arm/lib/bootm.c
+--- u-boot-2022.07/arch/arm/lib/bootm.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/arch/arm/lib/bootm.c	2024-04-15 10:21:45.846901853 +0800
+@@ -151,7 +151,11 @@
+ 	params = tag_next (params);
+ }
+ 
++#ifdef CONFIG_HSAN
++void setup_serial_tag(struct tag **tmp)
++#else
+ static void setup_serial_tag(struct tag **tmp)
++#endif
+ {
+ 	struct tag *params = *tmp;
+ 	struct tag_serialnr serialnr;
+diff -Naur u-boot-2022.07/board/hisilicon/emei/Kconfig tmp/board/hisilicon/emei/Kconfig
+--- u-boot-2022.07/board/hisilicon/emei/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/emei/Kconfig	2024-04-15 10:21:45.846901853 +0800
+@@ -0,0 +1,35 @@
++if TARGET_EMEI
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config CHIP_EMEI
++	bool "CONFIG_CHIP_EMEI macro"
++	default y
++
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "emei"
++
++config SYS_SOC
++	default "emei"
++
++config SYS_CONFIG_NAME
++	default "emei"
++
++config MULTIUPG
++	bool "multiupg"
++	default y
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/emei/Makefile tmp/board/hisilicon/emei/Makefile
+--- u-boot-2022.07/board/hisilicon/emei/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/emei/Makefile	2024-04-15 10:21:45.846901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/jiuzhai/Kconfig tmp/board/hisilicon/jiuzhai/Kconfig
+--- u-boot-2022.07/board/hisilicon/jiuzhai/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/jiuzhai/Kconfig	2024-04-15 10:21:45.846901853 +0800
+@@ -0,0 +1,27 @@
++if TARGET_JIUZHAI
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config CHIP_JIUZHAI
++	bool "CONFIG_CHIP_JIUZHAI macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "jiuzhai"
++
++config SYS_SOC
++	default "jiuzhai"
++
++config SYS_CONFIG_NAME
++	default "jiuzhai"
++
++config PLAT_KERNEL_ARM64
++	bool "PLAT_KERNEL_ARM64 macro"
++	default n
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/jiuzhai/Makefile tmp/board/hisilicon/jiuzhai/Makefile
+--- u-boot-2022.07/board/hisilicon/jiuzhai/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/jiuzhai/Makefile	2024-04-15 10:21:45.846901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/luofu/Kconfig tmp/board/hisilicon/luofu/Kconfig
+--- u-boot-2022.07/board/hisilicon/luofu/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/luofu/Kconfig	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,31 @@
++if TARGET_LUOFU
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config CHIP_LUOFU
++	bool "CONFIG_CHIP_LUOFU macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "luofu"
++
++config SYS_SOC
++	default "luofu"
++
++config SYS_CONFIG_NAME
++	default "luofu"
++
++config MULTIUPG
++	bool "multiupg"
++	default y
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/luofu/Makefile tmp/board/hisilicon/luofu/Makefile
+--- u-boot-2022.07/board/hisilicon/luofu/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/luofu/Makefile	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/qishan/Kconfig tmp/board/hisilicon/qishan/Kconfig
+--- u-boot-2022.07/board/hisilicon/qishan/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/qishan/Kconfig	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,27 @@
++if TARGET_QISHAN
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++	
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default y
++
++config CHIP_QISHAN
++	bool "CONFIG_CHIP_QISHAN macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "qishan"
++
++config SYS_SOC
++	default "qishan"
++
++config SYS_CONFIG_NAME
++	default "qishan"
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/qishan/Makefile tmp/board/hisilicon/qishan/Makefile
+--- u-boot-2022.07/board/hisilicon/qishan/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/qishan/Makefile	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong0/Kconfig tmp/board/hisilicon/tiangong0/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong0/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong0/Kconfig	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,27 @@
++if TARGET_TIANGONG0
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config CHIP_TIANGONG0
++	bool "CONFIG_CHIP_TIANGONG0 macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "tiangong0"
++
++config SYS_SOC
++	default "tiangong0"
++
++config SYS_CONFIG_NAME
++	default "tiangong0"
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong0/Makefile tmp/board/hisilicon/tiangong0/Makefile
+--- u-boot-2022.07/board/hisilicon/tiangong0/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong0/Makefile	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong1/Kconfig tmp/board/hisilicon/tiangong1/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong1/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong1/Kconfig	2024-04-15 10:21:45.850901853 +0800
+@@ -0,0 +1,31 @@
++if TARGET_TIANGONG1
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default y
++
++config CHIP_TIANGONG1
++	bool "CONFIG_CHIP_TIANGONG1 macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "tiangong1"
++
++config SYS_SOC
++	default "tiangong1"
++
++config SYS_CONFIG_NAME
++	default "tiangong1"
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong1/Makefile tmp/board/hisilicon/tiangong1/Makefile
+--- u-boot-2022.07/board/hisilicon/tiangong1/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong1/Makefile	2024-04-15 10:21:45.854901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong2/Kconfig tmp/board/hisilicon/tiangong2/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong2/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong2/Kconfig	2024-04-15 10:21:45.854901853 +0800
+@@ -0,0 +1,31 @@
++if TARGET_TIANGONG2
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default y
++
++config CHIP_TIANGONG2
++	bool "CONFIG_CHIP_TIANGONG2 macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "tiangong2"
++
++config SYS_SOC
++	default "tiangong2"
++
++config SYS_CONFIG_NAME
++	default "tiangong2"
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong2/Makefile tmp/board/hisilicon/tiangong2/Makefile
+--- u-boot-2022.07/board/hisilicon/tiangong2/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tiangong2/Makefile	2024-04-15 10:21:45.854901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/board/hisilicon/xiling/Kconfig tmp/board/hisilicon/xiling/Kconfig
+--- u-boot-2022.07/board/hisilicon/xiling/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/xiling/Kconfig	2024-04-15 10:21:45.854901853 +0800
+@@ -0,0 +1,39 @@
++if TARGET_XILING
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default y
++
++config CHIP_XILING
++	bool "CONFIG_CHIP_XILING macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "xiling"
++
++config SYS_SOC
++	default "xiling"
++
++config SYS_CONFIG_NAME
++	default "xiling"
++
++config MBEDTLS
++	bool "mbedtls"
++	default y
++
++config MULTIUPG
++	bool "multiupg"
++	default y
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default y
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/xiling/Makefile tmp/board/hisilicon/xiling/Makefile
+--- u-boot-2022.07/board/hisilicon/xiling/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/xiling/Makefile	2024-04-15 10:21:45.854901853 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file
+diff -Naur u-boot-2022.07/cmd/cache.c tmp/cmd/cache.c
+--- u-boot-2022.07/cmd/cache.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/cmd/cache.c	2024-04-15 10:21:45.854901853 +0800
+@@ -67,6 +67,11 @@
+ 		switch (parse_argv(argv[1])) {
+ 		case 0:
+ 			dcache_disable();
++#ifdef CONFIG_HSAN
++#ifdef CONFIG_L2X0_CACHE
++			v7_outer_cache_disable();
++#endif
++#endif
+ 			break;
+ 		case 1:
+ 			dcache_enable();
+diff -Naur u-boot-2022.07/cmd/mtd.c tmp/cmd/mtd.c
+--- u-boot-2022.07/cmd/mtd.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/cmd/mtd.c	2024-04-15 10:21:45.854901853 +0800
+@@ -259,6 +259,9 @@
+ 	u32 oob_len;
+ 	u8 *buf;
+ 	int ret;
++#ifdef CONFIG_HSAN
++	bool enpart; /* The operation object is the entire partition. */
++#endif
+ 
+ 	if (argc < 2)
+ 		return CMD_RET_USAGE;
+@@ -299,6 +302,9 @@
+ 	}
+ 
+ 	default_len = dump ? mtd->writesize : mtd->size;
++#ifdef CONFIG_HSAN
++	enpart = argc > 1 ? false : true;
++#endif
+ 	len = argc > 1 ? hextoul(argv[1], NULL) : default_len;
+ 	if (!mtd_is_aligned_with_min_io_size(mtd, len)) {
+ 		len = round_up(len, mtd->writesize);
+@@ -338,8 +344,13 @@
+ 
+ 	/* Search for the first good block after the given offset */
+ 	off = start_off;
+-	while (mtd_block_isbad(mtd, off))
++	while (mtd_block_isbad(mtd, off)) {
+ 		off += mtd->erasesize;
++#ifdef CONFIG_HSAN
++		if (enpart == true)
++			remaining -= mtd->erasesize;
++#endif
++	}
+ 
+ 	/* Loop over the pages to do the actual read/write */
+ 	while (remaining) {
+@@ -347,6 +358,10 @@
+ 		if (mtd_is_aligned_with_block_size(mtd, off) &&
+ 		    mtd_block_isbad(mtd, off)) {
+ 			off += mtd->erasesize;
++#ifdef CONFIG_HSAN
++			if (enpart == true)
++				remaining -= mtd->erasesize;
++#endif
+ 			continue;
+ 		}
+ 
+diff -Naur u-boot-2022.07/common/autoboot.c tmp/common/autoboot.c
+--- u-boot-2022.07/common/autoboot.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/common/autoboot.c	2024-04-15 10:21:45.858901853 +0800
+@@ -367,6 +367,10 @@
+ 
+ 	printf("Hit any key to stop autoboot: %2d ", bootdelay);
+ 
++#ifdef CONFIG_HSAN
++	if (bootdelay <= 0)
++		return abort;
++#endif
+ 	/*
+ 	 * Check if key already pressed
+ 	 */
+diff -Naur u-boot-2022.07/common/cli_simple.c tmp/common/cli_simple.c
+--- u-boot-2022.07/common/cli_simple.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/common/cli_simple.c	2024-04-15 10:21:45.858901853 +0800
+@@ -255,8 +255,15 @@
+ 			continue;
+ 		}
+ 
++#ifndef CONFIG_HSAN
+ 		if (cmd_process(flag, argc, argv, &repeatable, NULL))
+ 			rc = -1;
++#else
++		if (cmd_process(flag, argc, argv, &repeatable, NULL)) {
++			rc = -1;
++			break;
++		}
++#endif
+ 
+ 		/* Did the user stop this? */
+ 		if (had_ctrlc())
+diff -Naur u-boot-2022.07/common/main.c tmp/common/main.c
+--- u-boot-2022.07/common/main.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/common/main.c	2024-04-15 10:21:45.858901853 +0800
+@@ -17,7 +17,11 @@
+ #include <net.h>
+ #include <version_string.h>
+ #include <efi_loader.h>
+-
++#if defined(CONFIG_HSAN)
++#include <net.h>
++#include <asm/io.h>
++#include <dm/device.h>
++#endif
+ static void run_preboot_environment_command(void)
+ {
+ 	char *p;
+@@ -36,6 +40,67 @@
+ 	}
+ }
+ 
++#if defined(CONFIG_HSAN)
++#if defined(CONFIG_ACTIVE_STANDBY_BOOT)
++#define HI_SOFTRESET_BOOTREG_A 0x10
++#define HI_SOFTRESET_BOOTREG_B 0x11
++#define HI_SOFTRESET_BOOTREG_MASK 0xFF
++static void check_bootflag(void)
++{
++	char *s;
++	u32 reg;
++	u32 bootreg;
++	ofnode sysctrl_node;
++	ofnode sysenv_node;
++	uintptr_t sysenv_base;
++	uint32_t bootreg_offset;
++
++	sysctrl_node = ofnode_by_compatible(ofnode_null(), "hsan,sysctrl");
++	sysenv_base = ofnode_get_addr(sysctrl_node);
++
++	sysenv_node = ofnode_by_compatible(ofnode_null(), "hsan,sysenv");
++	if (!ofnode_valid(sysenv_node)) {
++		pr_err("no sysenv_node exists, later change bootflag only");
++		return;
++	}
++
++	ofnode_read_u32(sysenv_node, "bootreg-offset", &bootreg_offset);
++
++	s = env_get("bootflag");
++	bootreg = readl(sysenv_base + bootreg_offset);
++	reg = bootreg & HI_SOFTRESET_BOOTREG_MASK;
++	printf("bootflag %s bootreg %x\n", s, reg);
++
++	/* after hard reset, init bootreg */
++	if (reg == 0x00) {
++		if (!strcmp(s, "a")) {
++			bootreg &= ~HI_SOFTRESET_BOOTREG_MASK;
++			bootreg |= HI_SOFTRESET_BOOTREG_A;
++		} else {
++			bootreg &= ~HI_SOFTRESET_BOOTREG_MASK;
++			bootreg |= HI_SOFTRESET_BOOTREG_B;
++		}
++		writel(bootreg, sysenv_base + bootreg_offset);
++		printf("bootreg init, set %x\n", readl(sysenv_base + bootreg_offset));
++		return;
++	}
++
++	/* boot failed last time, change bootflag */
++	if (strcmp(s, "a") == 0 && reg == HI_SOFTRESET_BOOTREG_B) {
++		printf("boot from kernela failed, change to kernelb\n");
++		env_set("bootflag", "b");
++		env_save();
++	} else if (strcmp(s, "b") == 0 && reg == HI_SOFTRESET_BOOTREG_A) {
++		printf("boot from kernelb failed, change to kernela\n");
++		env_set("bootflag", "a");
++		env_save();
++	}
++	return;
++}
++
++#endif
++#endif
++
+ /* We come here after U-Boot is initialised and ready to process commands */
+ void main_loop(void)
+ {
+@@ -60,10 +125,21 @@
+ 			efi_launch_capsules();
+ 	}
+ 
++#if defined(CONFIG_HSAN)
++#if defined(CONFIG_ACTIVE_STANDBY_BOOT)
++	check_bootflag();
++#endif
++#endif
++
+ 	s = bootdelay_process();
+ 	if (cli_process_fdt(&s))
+ 		cli_secure_boot_cmd(s);
+ 
++#if defined(CONFIG_HSAN)
++#if defined(CONFIG_MULTIUPG)
++	net_loop(MULTIUPG);
++#endif
++#endif
+ 	autoboot_command(s);
+ 
+ 	cli_loop();
+diff -Naur u-boot-2022.07/common/xyzModem.c tmp/common/xyzModem.c
+--- u-boot-2022.07/common/xyzModem.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/common/xyzModem.c	2024-04-15 10:21:45.858901853 +0800
+@@ -191,7 +191,9 @@
+ 	va_start(args, fmt);
+ 	len = diag_vsprintf(zm_out, fmt, args);
+ 	va_end(args);
++#ifndef CONFIG_HSAN /* bug: zm_out may access overflow */
+ 	zm_out += len;
++#endif
+ 	return len;
+ }
+ 
+diff -Naur u-boot-2022.07/drivers/cache/cache-l2x0.c tmp/drivers/cache/cache-l2x0.c
+--- u-boot-2022.07/drivers/cache/cache-l2x0.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/cache/cache-l2x0.c	2024-04-15 10:21:45.858901853 +0800
+@@ -9,6 +9,11 @@
+ #include <asm/io.h>
+ #include <asm/pl310.h>
+ 
++#ifdef CONFIG_HSAN
++#define L310_AUX_CTRL_WAY_SEZE(s) ((s) << 17)
++#define L310_AUX_CTRL_WAY_SEZE_MASK 0x7
++#endif
++
+ static void l2c310_of_parse_and_init(struct udevice *dev)
+ {
+ 	u32 tag[3] = { 0, 0, 0 };
+@@ -36,6 +41,15 @@
+ 	if (dev_read_bool(dev, "arm,shared-override"))
+ 		saved_reg |= L310_SHARED_ATT_OVERRIDE_ENABLE;
+ 
++#ifdef CONFIG_HSAN
++	u32 way_size;
++
++	if (!dev_read_u32(dev, "cache-way-size-sel", &way_size)) {
++		saved_reg &= ~L310_AUX_CTRL_WAY_SEZE(L310_AUX_CTRL_WAY_SEZE_MASK);
++		saved_reg |= L310_AUX_CTRL_WAY_SEZE(way_size & L310_AUX_CTRL_WAY_SEZE_MASK);
++	}
++#endif
++
+ 	writel(saved_reg, &regs->pl310_aux_ctrl);
+ 
+ 	saved_reg = readl(&regs->pl310_tag_latency_ctrl);
+@@ -51,7 +65,9 @@
+ 			     L310_LATENCY_CTRL_WR(tag[1] - 1) |
+ 			     L310_LATENCY_CTRL_SETUP(tag[2] - 1);
+ 	writel(saved_reg, &regs->pl310_data_latency_ctrl);
+-
++#ifdef CONFIG_HSAN
++	v7_outer_cache_inval_all();
++#endif
+ 	/* Enable the L2 cache */
+ 	setbits_le32(&regs->pl310_ctrl, L2X0_CTRL_EN);
+ }
+diff -Naur u-boot-2022.07/drivers/fastboot/fb_command.c tmp/drivers/fastboot/fb_command.c
+--- u-boot-2022.07/drivers/fastboot/fb_command.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/fastboot/fb_command.c	2024-04-15 10:21:45.858901853 +0800
+@@ -312,6 +312,7 @@
+  */
+ static void flash(char *cmd_parameter, char *response)
+ {
++#ifndef CONFIG_HSAN
+ #if CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)
+ 	fastboot_mmc_flash_write(cmd_parameter, fastboot_buf_addr, image_size,
+ 				 response);
+@@ -320,6 +321,9 @@
+ 	fastboot_nand_flash_write(cmd_parameter, fastboot_buf_addr, image_size,
+ 				  response);
+ #endif
++#else
++	hi_fastboot_write_flash(cmd_parameter, fastboot_buf_addr, image_size, response);
++#endif
+ }
+ 
+ /**
+@@ -333,12 +337,16 @@
+  */
+ static void erase(char *cmd_parameter, char *response)
+ {
++#ifndef CONFIG_HSAN
+ #if CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)
+ 	fastboot_mmc_erase(cmd_parameter, response);
+ #endif
+ #if CONFIG_IS_ENABLED(FASTBOOT_FLASH_NAND)
+ 	fastboot_nand_erase(cmd_parameter, response);
+ #endif
++#else
++	hi_fastboot_erase_flash(cmd_parameter, response);
++#endif
+ }
+ #endif
+ 
+diff -Naur u-boot-2022.07/drivers/fastboot/fb_getvar.c tmp/drivers/fastboot/fb_getvar.c
+--- u-boot-2022.07/drivers/fastboot/fb_getvar.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/fastboot/fb_getvar.c	2024-04-15 10:21:45.862901853 +0800
+@@ -12,6 +12,12 @@
+ #include <fs.h>
+ #include <part.h>
+ #include <version.h>
++#ifdef CONFIG_HSAN
++#include <hi_fastboot.h>
++#include <hi_mmc_partition.h>
++#include <hi_fmc.h>
++#include <hi_flash_util.h>
++#endif
+ 
+ static void getvar_version(char *var_parameter, char *response);
+ static void getvar_version_bootloader(char *var_parameter, char *response);
+@@ -81,6 +87,14 @@
+ 	}, {
+ 		.variable = "is-userspace",
+ 		.dispatch = getvar_is_userspace
++#ifdef CONFIG_HSAN
++	}, {
++		.variable = "read",
++		.dispatch = getvar_read
++	}, {
++		.variable = "write",
++		.dispatch = getvar_write
++#endif
+ 	}
+ };
+ 
+@@ -102,6 +116,7 @@
+ 				size_t *size)
+ {
+ 	int r;
++#ifndef CONFIG_HSAN
+ # if CONFIG_IS_ENABLED(FASTBOOT_FLASH_MMC)
+ 	struct blk_desc *dev_desc;
+ 	struct disk_partition part_info;
+@@ -120,7 +135,13 @@
+ 	fastboot_fail("this storage is not supported in bootloader", response);
+ 	r = -ENODEV;
+ # endif
++#else
++	struct hi_part_info part_info;
+ 
++	r = hi_fb_look_up_part(part_name, &part_info);
++	if (r >= 0 && size)
++		*size = part_info.length;
++#endif
+ 	return r;
+ }
+ #endif
+diff -Naur u-boot-2022.07/drivers/gpio/dwapb_gpio.c tmp/drivers/gpio/dwapb_gpio.c
+--- u-boot-2022.07/drivers/gpio/dwapb_gpio.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/gpio/dwapb_gpio.c	2024-04-15 10:21:45.862901853 +0800
+@@ -8,7 +8,9 @@
+ #include <common.h>
+ #include <log.h>
+ #include <malloc.h>
++#ifndef CONFIG_HSAN
+ #include <asm/arch/gpio.h>
++#endif
+ #include <asm/gpio.h>
+ #include <asm/io.h>
+ #include <dm.h>
+diff -Naur u-boot-2022.07/drivers/mmc/dw_mmc.c tmp/drivers/mmc/dw_mmc.c
+--- u-boot-2022.07/drivers/mmc/dw_mmc.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/mmc/dw_mmc.c	2024-04-15 10:21:45.862901853 +0800
+@@ -213,6 +213,7 @@
+ 			break;
+ 		}
+ 
++#ifndef CONFIG_HSAN
+ 		/* Check for timeout. */
+ 		if (get_timer(start) > timeout) {
+ 			debug("%s: Timeout waiting for data!\n",
+@@ -221,6 +222,7 @@
+ 			break;
+ 		}
+ 	}
++#endif
+ 
+ 	dwmci_writel(host, DWMCI_RINTSTS, mask);
+ 
+diff -Naur u-boot-2022.07/drivers/mmc/snps_dw_mmc.c tmp/drivers/mmc/snps_dw_mmc.c
+--- u-boot-2022.07/drivers/mmc/snps_dw_mmc.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/mmc/snps_dw_mmc.c	2024-04-15 10:21:45.862901853 +0800
+@@ -124,7 +124,11 @@
+ 	struct snps_dwmci_priv_data *priv = dev_get_priv(dev);
+ 	struct dwmci_host *host = &priv->host;
+ 
++#ifdef CONFIG_HSAN
++	return (dwmci_readl(host, DWMCI_CDETECT) & 1);
++#else
+ 	return !(dwmci_readl(host, DWMCI_CDETECT) & 1);
++#endif
+ }
+ 
+ struct dm_mmc_ops snps_dwmci_dm_ops;
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_base.c tmp/drivers/mtd/nand/raw/nand_base.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_base.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/mtd/nand/raw/nand_base.c	2024-04-15 10:21:45.878901853 +0800
+@@ -48,6 +48,10 @@
+ #include <asm/io.h>
+ #include <linux/errno.h>
+ 
++#ifdef CONFIG_HSAN
++#include <hi_nand_drv.h>
++#endif
++
+ /* Define default oob placement schemes for large and small page devices */
+ #ifndef CONFIG_SYS_NAND_DRIVER_ECC_LAYOUT
+ static struct nand_ecclayout nand_oob_8 = {
+@@ -921,6 +925,10 @@
+ 
+ 			if (status & NAND_STATUS_READY)
+ 				break;
++#ifdef CONFIG_HSAN
++			if (!(status & HI_SPI_NAND_STATUS_BUSY))
++				break;
++#endif
+ 		}
+ 	}
+ 	led_trigger_event(nand_led_trigger, LED_OFF);
+@@ -929,8 +937,10 @@
+ 	if (ret)
+ 		return ret;
+ 
++#ifndef CONFIG_HSAN
+ 	/* This can happen if in case of timeout or buggy dev_ready */
+ 	WARN_ON(!(status & NAND_STATUS_READY));
++#endif
+ 	return status;
+ }
+ 
+@@ -4383,6 +4393,21 @@
+ 		if (!mtd->name)
+ 			mtd->name = type->name;
+ 
++#ifdef CONFIG_HSAN
++		struct hi_nand_host *hi_host = nand_get_controller_data(chip);
++		struct hi_nand_chip *hi_chip = hi_host->chip;
++		hi_host->hi_options = type->hi_options;
++		hi_chip->spec.read_addr_cycle = type->read_addr_cycle;
++		hi_chip->spec.write_addr_cycle = type->write_addr_cycle;
++		hi_chip->spec.erase_addr_cycle = type->erase_addr_cycle;
++		hi_chip->spec.spi_nand_rw_cfg = type->spi_nand_rw_cfg;
++		hi_chip->spec.protect_feature_reg = type->hi_protect_feature_reg;
++		hi_chip->spec.config_feature_reg = type->hi_config_feature_reg;
++		hi_chip->spec.status_feature_reg = type->hi_status_feature_reg;
++		hi_chip->name = type->name;
++		hi_chip->nand_flash_type = type->nand_flash_type;
++#endif
++
+ 		return true;
+ 	}
+ 	return false;
+@@ -5181,7 +5206,9 @@
+ 		break;
+ 
+ 	case NAND_ECC_NONE:
++#ifndef CONFIG_HSAN
+ 		pr_warn("NAND_ECC_NONE selected by board driver. This is not recommended!\n");
++#endif
+ 		ecc->read_page = nand_read_page_raw;
+ 		ecc->write_page = nand_write_page_raw;
+ 		ecc->read_oob = nand_read_oob_std;
+@@ -5214,10 +5241,12 @@
+ 			mtd->oobavail += ecc->layout->oobfree[i].length;
+ 	}
+ 
++#ifndef CONFIG_HSAN
+ 	/* ECC sanity check: warn if it's too weak */
+ 	if (!nand_ecc_strength_good(mtd))
+ 		pr_warn("WARNING: %s: the ECC used on your system is too weak compared to the one required by the NAND chip\n",
+ 			mtd->name);
++#endif
+ 
+ 	/*
+ 	 * Set the number of read / write steps for one page depending on ECC
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c tmp/drivers/mtd/nand/raw/nand_ids.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/mtd/nand/raw/nand_ids.c	2024-04-15 10:21:45.878901853 +0800
+@@ -10,6 +10,10 @@
+ #include <linux/mtd/rawnand.h>
+ #include <linux/sizes.h>
+ 
++#ifdef CONFIG_HSAN
++#include <hi_nand.h>
++#endif
++
+ #define LP_OPTIONS NAND_SAMSUNG_LP_OPTIONS
+ #define LP_OPTIONS16 (LP_OPTIONS | NAND_BUSWIDTH_16)
+ 
+@@ -34,6 +38,511 @@
+ 
+ 	LEGACY_ID_NAND("NAND 8MiB 3,3V 8-bit",	0xe6, 8, SZ_8K, SP_OPTIONS),
+ #endif
++
++#ifdef CONFIG_HSAN
++	{"S34ML02G1",
++		{ .id = {0x01, 0xDA, 0x90, 0x95, 0x44} },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 5, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_NAND_E },
++
++	{"S34ML02G2",
++		{ .id = {0x01, 0xF1, 0x80, 0x1D} },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 4, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_NAND_E },
++
++	{"MT29F2G08ABAGAWP-IT:G",
++		{ .id = {0x2C, 0xDA, 0x90, 0x95, 0x06} },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 5, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_NAND_E },
++
++	{"MX35LF1GE4AB",
++		{ .id = {0xC2, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} },
++		.pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		.options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"MX35LF2G14AC",
++		{ .id = {0xC2, 0x20, 0xC2, 0x20, 0xC2, 0xF0, 0x9F, 0xE5} },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 5, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"MX35LF2G24AD",
++		{ .id = {0xC2, 0x24, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00} },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 3, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"GD5F2GQ4UE9IG",
++		{ .id = { 0xC8, 0xD2, 0xC8, 0xD2, 0xC8, 0xFF, 0xFF, 0xFF } },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 5, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"GD5F2GM7UEYIGR",
++		{ .id = { 0xC8, 0x92, 0xC8, 0x92, 0xC8, 0xFF, 0xFF, 0xFF } },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 5, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"GD5F1GQ4xExIH",
++		{ .id = { 0xC8, 0xD9, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_READ,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_PP,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"w25n01gv",
++		{ .id = { 0xEF, 0xAA, 0x21, 0x00, 0x00, 0xFF, 0xFF, 0xFF } },
++		  .pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 5, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_READ,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_PP,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x8,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"WS21SFVC32GA",
++		{ .id = { 0x2C, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"QXSND2GUIB-GT",
++		{ .id = { 0x2C, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 128, NAND_ECC_INFO(16, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"DS35Q2GA",
++		{ .id = { 0xe5, 0x72, 0xe5, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"DS35Q1GA",
++		{ .id = { 0xe5, 0x71, 0xe5, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"DS35Q1GB",
++		{ .id = { 0xe5, 0xf1, 0xe5, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"TC58CVG0S3HxAIx",
++		{ .id = { 0x98, 0xC2, 0xe5, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_READ,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_STD_E,
++			HI_SPI_NAND_CMD_PP,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_EN,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"F35SQA002G",
++		{ .id = { 0xCD, 0x72, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 3, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"F35SQA001G",
++		{ .id = { 0xCD, 0x71, 0x71, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 3, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"XT26G02CWSIGA",
++		{ .id = { 0x0B, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++			.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++			.options = 0, .id_len = 2, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++			.nand_flash_type = HI_SPI_NAND_E,
++			.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++			.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"GD5F2GM7UExxG",
++		{ .id = { 0xC8, 0x92, 0xC8, 0x92, 0xFF, 0xFF, 0xFF, 0xFF } },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 4, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"W25N02KV",
++		{ .id = { 0xEF, 0xAA, 0x22, 0x00, 0x00, 0xFF, 0xFF, 0xFF } },
++			.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++			.options = 0, .id_len = 3, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++			.nand_flash_type = HI_SPI_NAND_E,
++			.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++			.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x2,
++		.hi_config_feature_reg = 0x8,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"35X2GBXXX",
++		{ .id = { 0xe5, 0xf2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 2, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"F2G24AD",
++		{ .id = { 0xC2, 0x14, 0x24, 0x35, 0x03, 0x00, 0x00, 0x00 } },
++		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 5, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_SPI_NAND_E,
++		  .read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		  .erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		  .spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"S35ML02G3",
++		{ .id = { 0x01, 0x25, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF } },
++		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
++		.options = 0, .id_len = 2, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_EN,
++		.hi_protect_feature_reg = 0x2,
++		.hi_config_feature_reg = 0x10,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++#else
++
+ 	/*
+ 	 * Some incompatible NAND chips share device ID's and so must be
+ 	 * listed by full ID. We list them first so that we can easily identify
+@@ -182,7 +691,7 @@
+ 	EXTENDED_ID_NAND("NAND 64GiB 3,3V 8-bit",  0x3E, 65536, LP_OPTIONS),
+ 	EXTENDED_ID_NAND("NAND 64GiB 1,8V 16-bit", 0x2E, 65536, LP_OPTIONS16),
+ 	EXTENDED_ID_NAND("NAND 64GiB 3,3V 16-bit", 0x4E, 65536, LP_OPTIONS16),
+-
++#endif /* CONFIG_HSAN */
+ 	{NULL}
+ };
+ 
+@@ -202,6 +711,8 @@
+ 	{NAND_MFR_SANDISK, "SanDisk"},
+ 	{NAND_MFR_INTEL, "Intel"},
+ 	{NAND_MFR_ATO, "ATO"},
++	{NAND_MFR_WINBOND, "Winbond"},
++	{NAND_MFR_GIGADEVICE,"GigaDevice"},
+ 	{0x0, "Unknown"}
+ };
+ 
+diff -Naur u-boot-2022.07/drivers/usb/dwc3/dwc3-generic.c tmp/drivers/usb/dwc3/dwc3-generic.c
+--- u-boot-2022.07/drivers/usb/dwc3/dwc3-generic.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/drivers/usb/dwc3/dwc3-generic.c	2024-04-15 10:21:45.882901853 +0800
+@@ -163,9 +163,18 @@
+ 	return dwc3_generic_remove(dev, priv);
+ }
+ 
++#ifdef CONFIG_HSAN
++static const struct udevice_id dwc3_generic_ids[] = {
++	{ .compatible = "snps,dwc3-peripheral" },
++	{ }
++};
++#endif
+ U_BOOT_DRIVER(dwc3_generic_peripheral) = {
+ 	.name	= "dwc3-generic-peripheral",
+ 	.id	= UCLASS_USB_GADGET_GENERIC,
++#ifdef CONFIG_HSAN
++	.of_match = dwc3_generic_ids,
++#endif
+ 	.of_to_plat = dwc3_generic_of_to_plat,
+ 	.probe = dwc3_generic_peripheral_probe,
+ 	.remove = dwc3_generic_peripheral_remove,
+diff -Naur u-boot-2022.07/include/config_fallbacks.h tmp/include/config_fallbacks.h
+--- u-boot-2022.07/include/config_fallbacks.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/config_fallbacks.h	2024-04-15 10:21:45.882901853 +0800
+@@ -34,9 +34,13 @@
+ #if defined(CONFIG_CMD_KGDB)
+ #define CONFIG_SYS_CBSIZE	1024
+ #else
++#ifdef CONFIG_HSAN
++#define CONFIG_SYS_CBSIZE	1024
++#else
+ #define CONFIG_SYS_CBSIZE	256
+ #endif
+ #endif
++#endif
+ 
+ #ifndef CONFIG_SYS_PBSIZE
+ #define CONFIG_SYS_PBSIZE	(CONFIG_SYS_CBSIZE + sizeof(CONFIG_SYS_PROMPT) + 16)
+diff -Naur u-boot-2022.07/include/dm/uclass-id.h tmp/include/dm/uclass-id.h
+--- u-boot-2022.07/include/dm/uclass-id.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/dm/uclass-id.h	2024-04-15 10:21:45.886901853 +0800
+@@ -108,6 +108,8 @@
+ 	UCLASS_RTC,		/* Real time clock device */
+ 	UCLASS_SCMI_AGENT,	/* Interface with an SCMI server */
+ 	UCLASS_SCSI,		/* SCSI device */
++	/* CONFIG_HSAN */
++	UCLASS_SEC,		/* Hisilicon crypto */
+ 	UCLASS_SERIAL,		/* Serial UART */
+ 	UCLASS_SIMPLE_BUS,	/* Bus with child devices */
+ 	UCLASS_SMEM,		/* Shared memory interface */
+diff -Naur u-boot-2022.07/include/env_default.h tmp/include/env_default.h
+--- u-boot-2022.07/include/env_default.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/env_default.h	2024-04-15 10:21:45.882901853 +0800
+@@ -41,6 +41,51 @@
+ #ifdef	CONFIG_BOOTCOMMAND
+ 	"bootcmd="	CONFIG_BOOTCOMMAND		"\0"
+ #endif
++#ifdef CONFIG_HSAN
++#ifdef	CONFIG_UPDATE_ESBC_DDR
++	"esbcupdate_ddr="	CONFIG_UPDATE_ESBC_DDR			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_UBOOT_DDR
++	"ubootupdate_ddr="	CONFIG_UPDATE_UBOOT_DDR			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_FIP_DDR
++	"fipupdate_ddr="	CONFIG_UPDATE_FIP_DDR			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_ESBC_ETH
++	"esbcupdate_eth="	CONFIG_UPDATE_ESBC_ETH			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_UBOOT_ETH
++	"ubootupdate_eth="	CONFIG_UPDATE_UBOOT_ETH			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_FIP_ETH
++	"fipupdate_eth="	CONFIG_UPDATE_FIP_ETH			"\0"
++#endif
++#ifdef	CONFIG_UPDATE_SQUASHFS_ETH
++	"squashfsupdate_eth="	CONFIG_UPDATE_SQUASHFS_ETH	"\0"
++#endif
++#ifdef	CONFIG_UPDATE_ROOTFS_ETH
++	"rootfsupdate_eth="	CONFIG_UPDATE_ROOTFS_ETH		"\0"
++#endif
++#ifdef	CONFIG_UPDATE_FWK_ETH
++	"fwkupdate_eth="	CONFIG_UPDATE_FWK_ETH		"\0"
++#endif
++#ifdef	CONFIG_UPDATE_FWK_SQUASHFS_ETH
++	"fwkupdate_squashfs_eth="	CONFIG_UPDATE_FWK_SQUASHFS_ETH		"\0"
++#endif
++#ifdef  CONFIG_UPDATE_ROOTFS_EXT4_ETH
++	"rootfsext4_update_eth="       CONFIG_UPDATE_ROOTFS_EXT4_ETH                "\0"
++#endif
++#ifdef	CONFIG_REBOOT_UBOOT
++	"rebootuboot="	CONFIG_REBOOT_UBOOT			"\0"
++#endif
++#ifdef CONFIG_SYS_VENDORID
++        "vendorid="       CONFIG_SYS_VENDORID              "\0"
++#endif
++#ifdef	CONFIG_BOOTFLAG
++	"bootflag="	CONFIG_BOOTFLAG	"\0"
++#endif
++
++#endif
+ #if defined(CONFIG_BOOTDELAY)
+ 	"bootdelay="	__stringify(CONFIG_BOOTDELAY)	"\0"
+ #endif
+diff -Naur u-boot-2022.07/include/linux/compiler_types.h tmp/include/linux/compiler_types.h
+--- u-boot-2022.07/include/linux/compiler_types.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/linux/compiler_types.h	2024-04-15 10:21:45.886901853 +0800
+@@ -138,13 +138,16 @@
+  * Do not use __always_inline here, since currently it expands to inline again
+  * (which would break users of __always_inline).
+  */
++// HSAN PATCH
++#if 0
+ #if !CONFIG_IS_ENABLED(OPTIMIZE_INLINING)
+-#define inline inline __attribute__((__always_inline__)) __gnu_inline \
++#define inline inline __attribute__((__always_inline__)) __gnu_inline
+ 	__inline_maybe_unused notrace
+ #else
+-#define inline inline                                    __gnu_inline \
++#define inline inline                                    __gnu_inline
+ 	__inline_maybe_unused notrace
+ #endif
++#endif
+ 
+ /*
+  * gcc provides both __inline__ and __inline as alternate spellings of
+diff -Naur u-boot-2022.07/include/linux/mtd/rawnand.h tmp/include/linux/mtd/rawnand.h
+--- u-boot-2022.07/include/linux/mtd/rawnand.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/linux/mtd/rawnand.h	2024-04-15 10:21:45.886901853 +0800
+@@ -23,6 +23,10 @@
+ #include <linux/mtd/bbm.h>
+ #include <asm/cache.h>
+ 
++#ifdef CONFIG_HSAN
++#include <hi_nand.h>
++#endif
++
+ struct mtd_info;
+ struct nand_chip;
+ struct nand_flash_dev;
+@@ -1018,6 +1022,10 @@
+ #define NAND_MFR_SANDISK	0x45
+ #define NAND_MFR_INTEL		0x89
+ #define NAND_MFR_ATO		0x9b
++#ifdef CONFIG_HSAN
++#define NAND_MFR_WINBOND	0xef
++#define NAND_MFR_GIGADEVICE	0xC8
++#endif
+ 
+ /* The maximum expected count of bytes in the NAND ID sequence */
+ #define NAND_MAX_ID_LEN 8
+@@ -1099,6 +1107,18 @@
+ 		uint16_t step_ds;
+ 	} ecc;
+ 	int onfi_timing_mode_default;
++#ifdef CONFIG_HSAN
++	char nand_flash_type;
++	char read_addr_cycle;
++	char write_addr_cycle;
++	char erase_addr_cycle;
++	struct hi_spi_nand_rw_cfg_s spi_nand_rw_cfg;
++	unsigned int hi_options; /* bit[0]: HI_NAND_INNER_ECC_EN */
++	uint8_t hi_protect_feature_reg; /* feature reg:0xA0 */
++	uint8_t hi_config_feature_reg; /* feature reg:0xB0 */
++	uint8_t hi_status_feature_reg; /* feature reg:0xC0 */
++	unsigned int hi_rsv[32];
++#endif
+ };
+ 
+ /**
+diff -Naur u-boot-2022.07/include/linux/sizes.h tmp/include/linux/sizes.h
+--- u-boot-2022.07/include/linux/sizes.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/linux/sizes.h	2024-04-15 10:21:45.886901853 +0800
+@@ -48,4 +48,7 @@
+ 
+ #define SZ_4G				_AC(0x100000000, ULL)
+ 
++// CONFIG_HSAN
++#define UBOOT_CODE_VERSION 0x7e67
++
+ #endif /* __LINUX_SIZES_H__ */
+diff -Naur u-boot-2022.07/include/net.h tmp/include/net.h
+--- u-boot-2022.07/include/net.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/net.h	2024-04-15 10:21:45.882901853 +0800
+@@ -556,10 +556,18 @@
+ 
+ extern int		net_restart_wrap;	/* Tried all network devices */
+ 
++#ifdef CONFIG_HSAN
++enum proto_t {
++	BOOTP, RARP, ARP, TFTPGET, DHCP, PING, DNS, NFS, CDP, NETCONS, SNTP,
++	TFTPSRV, TFTPPUT, LINKLOCAL, FASTBOOT, WOL, UDP, MULTIUPG
++};
++#else
+ enum proto_t {
+ 	BOOTP, RARP, ARP, TFTPGET, DHCP, PING, DNS, NFS, CDP, NETCONS, SNTP,
+ 	TFTPSRV, TFTPPUT, LINKLOCAL, FASTBOOT, WOL, UDP
+ };
++#endif
++
+ 
+ extern char	net_boot_file_name[1024];/* Boot File name */
+ /* Indicates whether the file name was specified on the command line */
+diff -Naur u-boot-2022.07/include/stdio.h tmp/include/stdio.h
+--- u-boot-2022.07/include/stdio.h	2022-07-11 21:42:58.000000000 +0800
++++ tmp/include/stdio.h	2024-04-15 10:21:45.886901853 +0800
+@@ -17,6 +17,10 @@
+ void puts(const char *s);
+ int __printf(1, 2) printf(const char *fmt, ...);
+ int vprintf(const char *fmt, va_list args);
++//#ifdef CONFIG_HSAN
++int vsnprintf(char *buf, size_t size, const char *fmt,
++                              va_list args);
++//#endif
+ #else
+ static inline void putc(const char c)
+ {
+@@ -35,6 +39,14 @@
+ {
+ 	return 0;
+ }
++
++//#ifdef CONFIG_HSAN
++static int vsnprintf(char *buf, size_t size, const char *fmt,
++                              va_list args)
++{
++	return 0;
++}
++//#endif
+ #endif
+ 
+ /*
+diff -Naur u-boot-2022.07/lib/Makefile tmp/lib/Makefile
+--- u-boot-2022.07/lib/Makefile	2022-07-11 21:42:58.000000000 +0800
++++ tmp/lib/Makefile	2024-04-15 10:21:45.886901853 +0800
+@@ -102,7 +102,11 @@
+ obj-y += hashtable.o
+ obj-y += errno.o
+ obj-y += display_options.o
++ifeq ($(CONFIG_HSAN),y)
++CFLAGS_display_options.o :=
++else
+ CFLAGS_display_options.o := $(if $(BUILD_TAG),-DBUILD_TAG='"$(BUILD_TAG)"')
++endif
+ obj-$(CONFIG_BCH) += bch.o
+ obj-$(CONFIG_MMC_SPI) += crc7.o
+ obj-$(CONFIG_$(SPL_TPL_)CRC32) += crc32.o
+diff -Naur u-boot-2022.07/Makefile tmp/Makefile
+--- u-boot-2022.07/Makefile	2022-07-11 21:42:58.000000000 +0800
++++ tmp/Makefile	2024-04-15 10:21:45.894901853 +0800
+@@ -802,6 +802,10 @@
+ 	-I$(srctree)/arch/$(ARCH)/include \
+ 	-include $(srctree)/include/linux/kconfig.h
+ 
++ifeq ($(CONFIG_HSAN),y)
++UBOOTINCLUDE += $(HI_SRC_INCLUDE)
++endif
++
+ NOSTDINC_FLAGS += -nostdinc -isystem $(shell $(CC) -print-file-name=include)
+ 
+ # FIX ME
+@@ -864,6 +868,12 @@
+ u-boot-init := $(head-y)
+ u-boot-main := $(libs-y)
+ 
++ifeq ($(CONFIG_HSAN),y)
++u-boot-src-hisi +=$(srctree)/../src_hisi/build/lib_src_hisi.a
++ifeq ($(CONFIG_MBEDTLS),y)
++u-boot-mbedtls +=$(srctree)/../src_hisi/lib/libmbedcrypto.a
++endif
++endif
+ 
+ # Add GCC lib
+ ifeq ($(CONFIG_USE_PRIVATE_LIBGCC),y)
+@@ -1161,8 +1171,11 @@
+ dtbs: dts/dt.dtb
+ 	@:
+ dts/dt.dtb: u-boot
++ifeq ($(CONFIG_HSAN), y)
++	$(Q)$(MAKE) $(build)=dts
++else
+ 	$(Q)$(MAKE) $(build)=dts dtbs
+-
++endif
+ quiet_cmd_copy = COPY    $@
+       cmd_copy = cp $< $@
+ 
+@@ -1792,6 +1805,16 @@
+ 		-Wl,-Map,u-boot.map;						\
+ 		$(if $(ARCH_POSTLINK), $(MAKE) -f $(ARCH_POSTLINK) $@, true)
+ else
++ifeq ($(CONFIG_HSAN), y)
++quiet_cmd_u-boot__ ?= LD      $@
++      cmd_u-boot__ ?= $(LD) $(KBUILD_LDFLAGS) $(LDFLAGS_u-boot) -o $@		\
++		-T u-boot.lds $(u-boot-init)					\
++		--whole-archive							\
++			$(u-boot-main) $(u-boot-src-hisi) $(u-boot-mbedtls) \
++		--no-whole-archive						\
++		$(PLATFORM_LIBS) -Map u-boot.map;				\
++		$(if $(ARCH_POSTLINK), $(MAKE) -f $(ARCH_POSTLINK) $@, true)
++else
+ quiet_cmd_u-boot__ ?= LD      $@
+       cmd_u-boot__ ?= $(LD) $(KBUILD_LDFLAGS) $(LDFLAGS_u-boot) -o $@		\
+ 		-T u-boot.lds $(u-boot-init)					\
+@@ -1801,6 +1824,7 @@
+ 		$(PLATFORM_LIBS) -Map u-boot.map;				\
+ 		$(if $(ARCH_POSTLINK), $(MAKE) -f $(ARCH_POSTLINK) $@, true)
+ endif
++endif
+ 
+ quiet_cmd_smap = GEN     common/system_map.o
+ cmd_smap = \
+diff -Naur u-boot-2022.07/net/net.c tmp/net/net.c
+--- u-boot-2022.07/net/net.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/net/net.c	2024-04-15 10:21:45.890901853 +0800
+@@ -116,7 +116,9 @@
+ #if defined(CONFIG_CMD_WOL)
+ #include "wol.h"
+ #endif
+-
++#if defined(CONFIG_HSAN)
++#include "hi_multi_upg.h"
++#endif
+ /** BOOTP EXTENTIONS **/
+ 
+ /* Our subnet mask (0=unknown) */
+@@ -527,6 +529,13 @@
+ 			wol_start();
+ 			break;
+ #endif
++#if defined(CONFIG_HSAN)
++#if defined(CONFIG_MULTIUPG)
++		case MULTIUPG:
++			multiupg_start();
++			break;
++#endif
++#endif
+ 		default:
+ 			break;
+ 		}
+@@ -1218,10 +1227,17 @@
+ 		}
+ 		/* If it is not for us, ignore it */
+ 		dst_ip = net_read_ip(&ip->ip_dst);
++#if defined(CONFIG_HSAN) && defined(CONFIG_MULTIUPG)
++		if (net_ip.s_addr && dst_ip.s_addr != net_ip.s_addr && dst_ip.s_addr != 0xFFFFFFFF &&
++			(ntohl(dst_ip.s_addr) < 0xe0000000 || ntohl(dst_ip.s_addr) > 0xefffffff)) {
++				return;
++			}
++#else
+ 		if (net_ip.s_addr && dst_ip.s_addr != net_ip.s_addr &&
+ 		    dst_ip.s_addr != 0xFFFFFFFF) {
+ 				return;
+ 		}
++#endif
+ 		/* Read source IP address for later use */
+ 		src_ip = net_read_ip(&ip->ip_src);
+ 		/*
+diff -Naur u-boot-2022.07/net/tftp.c tmp/net/tftp.c
+--- u-boot-2022.07/net/tftp.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/net/tftp.c	2024-04-15 10:21:45.890901853 +0800
+@@ -184,9 +184,12 @@
+ 
+ #ifdef CONFIG_LMB
+ 		ulong end_addr = tftp_load_addr + tftp_load_size;
+-
++#ifdef CONFIG_HSAN
++		end_addr = ULONG_MAX;
++#else
+ 		if (!end_addr)
+ 			end_addr = ULONG_MAX;
++#endif
+ 
+ 		if (store_addr < tftp_load_addr ||
+ 		    store_addr + len > end_addr) {
+@@ -724,8 +727,10 @@
+ 	lmb_init_and_reserve(&lmb, gd->bd, (void *)gd->fdt_blob);
+ 
+ 	max_size = lmb_get_free_size(&lmb, image_load_addr);
++#ifndef CONFIG_HSAN
+ 	if (!max_size)
+ 		return -1;
++#endif
+ 
+ 	tftp_load_size = max_size;
+ #endif
+diff -Naur u-boot-2022.07/scripts/config_whitelist.txt tmp/scripts/config_whitelist.txt
+--- u-boot-2022.07/scripts/config_whitelist.txt	2022-07-11 21:42:58.000000000 +0800
++++ tmp/scripts/config_whitelist.txt	2024-04-15 10:21:45.890901853 +0800
+@@ -1,6 +1,7 @@
+ CONFIG_ARM_GIC_BASE_ADDRESS
+ CONFIG_AUTO_ZRELADDR
+ CONFIG_BOARDDIR
++CONFIG_BOOTFLAG
+ CONFIG_BOOTSCRIPT_ADDR
+ CONFIG_BOOTSCRIPT_COPY_RAM
+ CONFIG_BOOTSCRIPT_HDR_ADDR
+@@ -62,6 +63,7 @@
+ CONFIG_ESDHC_HC_BLK_ADDR
+ CONFIG_ESPRESSO7420
+ CONFIG_ET1100_BASE
++CONFIG_ETHADDR
+ CONFIG_ETHBASE
+ CONFIG_EXTRA_CLOCK
+ CONFIG_EXTRA_ENV
+@@ -492,9 +494,11 @@
+ CONFIG_RAMBOOT_TEXT_BASE
+ CONFIG_RAMDISK_ADDR
+ CONFIG_RD_LVL
++CONFIG_REBOOT_UBOOT
+ CONFIG_RESET_VECTOR_ADDRESS
+ CONFIG_RESTORE_FLASH
+ CONFIG_ROCKCHIP_SDHCI_MAX_FREQ
++CONFIG_ROOTFS_BLOCKBASE
+ CONFIG_ROOTPATH
+ CONFIG_RTC_DS1337
+ CONFIG_RTC_DS1337_NOOSC
+@@ -1323,6 +1327,7 @@
+ CONFIG_SYS_MPC8xxx_PIC_ADDR
+ CONFIG_SYS_MRAM_BASE
+ CONFIG_SYS_MRAM_SIZE
++CONFIG_SYS_MTDPARTS_RUNTIME
+ CONFIG_SYS_NAND_4BIT_HW_ECC_OOBFIRST
+ CONFIG_SYS_NAND_AMASK
+ CONFIG_SYS_NAND_BASE
+@@ -1363,6 +1368,7 @@
+ CONFIG_SYS_NAND_PAGE_4K
+ CONFIG_SYS_NAND_READY_PIN
+ CONFIG_SYS_NAND_REGS_BASE
++CONFIG_SYS_NAND_SELECT_DEVICE
+ CONFIG_SYS_NAND_SIZE
+ CONFIG_SYS_NAND_SPL_KERNEL_OFFS
+ CONFIG_SYS_NAND_U_BOOT_DST
+@@ -1710,6 +1716,7 @@
+ CONFIG_SYS_VCXK_REQUEST_DDR
+ CONFIG_SYS_VCXK_REQUEST_PIN
+ CONFIG_SYS_VCXK_REQUEST_PORT
++CONFIG_SYS_VENDORID
+ CONFIG_SYS_VIDEO_LOGO_MAX_SIZE
+ CONFIG_SYS_VSC7385_BASE
+ CONFIG_SYS_VSC7385_BASE_PHYS
+@@ -1766,6 +1773,17 @@
+ CONFIG_UBOOT_SECTOR_START
+ CONFIG_UEC_ETH
+ CONFIG_UEC_ETH2
++CONFIG_UPDATE_ESBC_DDR
++CONFIG_UPDATE_ESBC_ETH
++CONFIG_UPDATE_FIP_DDR
++CONFIG_UPDATE_FIP_ETH
++CONFIG_UPDATE_FWK_ETH
++CONFIG_UPDATE_FWK_SQUASHFS_ETH
++CONFIG_UPDATE_ROOTFS_ETH
++CONFIG_UPDATE_ROOTFS_EXT4_ETH
++CONFIG_UPDATE_SQUASHFS_ETH
++CONFIG_UPDATE_UBOOT_DDR
++CONFIG_UPDATE_UBOOT_ETH
+ CONFIG_USART_BASE
+ CONFIG_USART_ID
+ CONFIG_USBD_HS
+diff -Naur u-boot-2022.07/scripts/Makefile.autoconf tmp/scripts/Makefile.autoconf
+--- u-boot-2022.07/scripts/Makefile.autoconf	2022-07-11 21:42:58.000000000 +0800
++++ tmp/scripts/Makefile.autoconf	2024-04-15 10:21:45.890901853 +0800
+@@ -110,6 +110,7 @@
+ 
+ # include/config.h
+ # Prior to Kconfig, it was generated by mkconfig. Now it is created here.
++#CONFIG_HSAN:parch on 122 lines
+ define filechk_config_h
+ 	(echo "/* Automatically generated - do not edit */";		\
+ 	for i in $$(echo $(CONFIG_SYS_EXTRA_OPTIONS) | sed 's/,/ /g'); do \
+@@ -118,7 +119,7 @@
+ 	done;								\
+ 	echo \#define CONFIG_BOARDDIR board/$(if $(VENDOR),$(VENDOR)/)$(BOARD);\
+ 	echo \#include \<config_uncmd_spl.h\>;				\
+-	echo \#include \<configs/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
++	echo \#include \<$(CONFIG_UBOOT_DRV_DIR)/uboot/arch/arm/$(BOARD)/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
+ 	echo \#include \<asm/config.h\>;				\
+ 	echo \#include \<linux/kconfig.h\>;				\
+ 	echo \#include \<config_fallbacks.h\>;)
+diff -Naur u-boot-2022.07/tools/env/fw_env.c tmp/tools/env/fw_env.c
+--- u-boot-2022.07/tools/env/fw_env.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/tools/env/fw_env.c	2024-04-15 10:21:45.890901853 +0800
+@@ -84,7 +84,12 @@
+ #define DEVTYPE(i)    envdevices[(i)].mtd_type
+ #define IS_UBI(i)     envdevices[(i)].is_ubi
+ 
++#ifdef CONFIG_HSAN
++/* need to be consistent with CONFIG_ENV_SIZE in deconfig file */
++#define CUR_ENVSIZE CONFIG_ENV_SIZE
++#else
+ #define CUR_ENVSIZE ENVSIZE(dev_current)
++#endif
+ 
+ static unsigned long usable_envsize;
+ #define ENV_SIZE      usable_envsize
+diff -Naur u-boot-2022.07/tools/env/fw_env.config.emei tmp/tools/env/fw_env.config.emei
+--- u-boot-2022.07/tools/env/fw_env.config.emei	1970-01-01 08:00:00.000000000 +0800
++++ tmp/tools/env/fw_env.config.emei	2024-04-15 10:21:45.890901853 +0800
+@@ -0,0 +1,2 @@
++/dev/mtd1		0x0		0x40000
++/dev/mtd2		0x0		0x40000
+diff -Naur u-boot-2022.07/tools/env/fw_env.config.luofu tmp/tools/env/fw_env.config.luofu
+--- u-boot-2022.07/tools/env/fw_env.config.luofu	1970-01-01 08:00:00.000000000 +0800
++++ tmp/tools/env/fw_env.config.luofu	2024-04-15 10:21:45.894901853 +0800
+@@ -0,0 +1,2 @@
++/dev/mtd3		0x0		0x40000
++/dev/mtd4		0x0		0x40000

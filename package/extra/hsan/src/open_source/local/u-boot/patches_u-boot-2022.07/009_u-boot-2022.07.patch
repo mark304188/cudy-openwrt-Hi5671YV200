@@ -1,0 +1,15 @@
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c tmp/drivers/mtd/nand/raw/nand_ids.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c	2024-09-24 20:18:21.154911841 +0800
++++ tmp/drivers/mtd/nand/raw/nand_ids.c	2024-09-24 20:18:21.073911988 +0800
+@@ -51,6 +51,11 @@
+ 		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
+ 		  .options = 0, .id_len = 4, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
+ 		  .nand_flash_type = HI_NAND_E },
++	{"S34ML04G2",
++		{ .id = {0x01, 0xDC, 0x90, 0x95, 0x56} },
++		  .pagesize = SZ_2K, .chipsize = SZ_512, .erasesize = SZ_128K,
++		  .options = 0, .id_len = 5, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++		  .nand_flash_type = HI_NAND_E },
+ 
+ 	{"MT29F2G08ABAGAWP-IT:G",
+ 		{ .id = {0x2C, 0xDA, 0x90, 0x95, 0x06} },

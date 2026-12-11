@@ -1,0 +1,123 @@
+/*
+ * dts file for Hisilicon emei Development Board
+ *
+ * Copyright (C) 2024-08-31, Hisilicon Ltd.
+ *
+ */
+
+#undef HI_KERNELA_SIZE
+#undef HI_KERNELB_SIZE
+#undef HI_OTHER_SIZE
+#undef HI_KERNELB_OFFSET
+#undef HI_ROOTFSA_OFFSET
+#undef HI_ROOTFSB_OFFSET
+#undef HI_OTHER_OFFSET
+#undef HI_ROOTFSA_SIZE
+#undef HI_ROOTFSB_SIZE
+#undef HI_CFGA_OFFSET
+
+#define HI_ROOTFSA_SIZE     (SZ_16M + SZ_8M - SZ_512K - SZ_256K)
+#define HI_ROOTFSB_SIZE     HI_ROOTFSA_SIZE
+
+#define HI_KERNELA_SIZE     (SZ_8M + SZ_256K)
+#define HI_KERNELB_SIZE     HI_KERNELA_SIZE
+
+#define HI_BDINFO_SIZE      (SZ_256K)
+
+#define HI_ROOTFS_DATA_SIZE (SZ_16M + SZ_4M + SZ_2M)
+
+#define HI_OTHER_SIZE       (HI_MTD_SIZE - \
+				(HI_ESBC_SIZE + \
+				HI_ENVA_SIZE + HI_ENVB_SIZE + \
+				HI_UBOOTA_SIZE +  HI_UBOOTB_SIZE  + \
+				HI_BDINFO_SIZE + \
+				HI_FAC_SIZE + HI_CFGA_SIZE + \
+				HI_CFGB_SIZE + HI_LOG_SIZE + HI_PSTORE_SIZE+ \
+				HI_KERNELA_SIZE + HI_KERNELB_SIZE + \
+				HI_ROOTFSA_SIZE + HI_ROOTFSB_SIZE + \
+				HI_ROOTFS_DATA_SIZE))
+
+#define HI_BDINFO_OFFSET      (HI_FAC_OFFSET + HI_FAC_SIZE)
+#define HI_CFGA_OFFSET        (HI_BDINFO_OFFSET + HI_BDINFO_SIZE)
+#define HI_KERNELB_OFFSET     (HI_KERNELA_OFFSET + HI_KERNELA_SIZE)
+#define HI_ROOTFSA_OFFSET     (HI_KERNELB_OFFSET + HI_KERNELB_SIZE)
+#define HI_ROOTFSB_OFFSET     (HI_ROOTFSA_OFFSET + HI_ROOTFSA_SIZE)
+#define HI_ROOTFS_DATA_OFFSET (HI_ROOTFSB_OFFSET + HI_ROOTFSB_SIZE)
+#define HI_OTHER_OFFSET       (HI_ROOTFS_DATA_OFFSET + HI_ROOTFS_DATA_SIZE)
+
+&fmc {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        partition@0 {
+            label = "esbc";
+            reg = <HI_ESBC_OFFSET HI_ESBC_SIZE>;
+        };
+        partition@1 {
+            label = "uboota";
+            reg = <HI_UBOOTA_OFFSET HI_UBOOTA_SIZE>;
+        };
+        partition@2 {
+            label = "ubootb";
+            reg = <HI_UBOOTB_OFFSET HI_UBOOTB_SIZE>;
+        };
+        partition@3 {
+            label = "enva";
+            reg = <HI_ENVA_OFFSET HI_ENVA_SIZE>;
+        };
+        partition@4 {
+            label = "envb";
+            reg = <HI_ENVB_OFFSET HI_ENVB_SIZE>;
+        };
+        partition@5 {
+            label = "fac";
+            reg = <HI_FAC_OFFSET HI_FAC_SIZE>;
+        };
+        partition@6 {
+            label = "bdinfo";
+            reg = <HI_BDINFO_OFFSET HI_BDINFO_SIZE>;
+        };
+        partition@7 {
+            label = "cfga";
+            reg = <HI_CFGA_OFFSET HI_CFGA_SIZE>;
+        };
+        partition@8 {
+            label = "cfgb";
+            reg = <HI_CFGB_OFFSET HI_CFGB_SIZE>;
+        };
+        partition@9 {
+            label = "log";
+            reg = <HI_LOG_OFFSET HI_LOG_SIZE>;
+        };
+        partition@10 {
+            label = "pstore";
+            reg = <HI_PSTORE_OFFSET HI_PSTORE_SIZE>;
+        };
+        partition@11 {
+            label = "kernela";
+            reg = <HI_KERNELA_OFFSET HI_KERNELA_SIZE>;
+        };
+        partition@12 {
+            label = "kernelb";
+            reg = <HI_KERNELB_OFFSET HI_KERNELB_SIZE>;
+        };
+        partition@13 {
+            label = "rootfsa";
+            reg = <HI_ROOTFSA_OFFSET HI_ROOTFSA_SIZE>;
+        };
+        partition@14 {
+            label = "rootfsb";
+            reg = <HI_ROOTFSB_OFFSET HI_ROOTFSB_SIZE>;
+        };
+        partition@15 {
+            label = "rootfs_data";
+            reg = <HI_ROOTFS_DATA_OFFSET HI_ROOTFS_DATA_SIZE>;
+        };
+        partition@16 {
+            label = "upgrade";
+            reg = <HI_OTHER_OFFSET HI_OTHER_SIZE>;
+        };
+    };
+};

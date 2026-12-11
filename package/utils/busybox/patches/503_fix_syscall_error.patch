@@ -1,0 +1,70 @@
+--- a/coreutils/date.c	2025-06-19 15:08:13.811926938 +0800
++++ b/coreutils/date.c	2025-06-19 13:37:48.376701247 +0800
+@@ -180,6 +180,17 @@ static void maybe_set_utc(int opt)
+ 		putenv((char*)"TZ=UTC0");
+ }
+ 
++//musl has no __MUSL__ or similar define to check for,
++//but its <sys/types.h> has these lines:
++// #define __NEED_fsblkcnt_t
++// #define __NEED_fsfilcnt_t
++#if defined(__linux__) && defined(__NEED_fsblkcnt_t) && defined(__NEED_fsfilcnt_t)
++# define LIBC_IS_MUSL 1
++# include <sys/syscall.h>
++#else
++# define LIBC_IS_MUSL 0
++#endif
++
+ int date_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
+ int date_main(int argc UNUSED_PARAM, char **argv)
+ {
+@@ -195,6 +206,7 @@ int date_main(int argc UNUSED_PARAM, cha
+ 	char *fmt_str2dt;
+ 	char *filename;
+ 	char *isofmt_arg = NULL;
++	int ret;
+ 
+ 	opt = getopt32long(argv, "^"
+ 			"Rs:ud:r:k"
+@@ -267,7 +279,18 @@ int date_main(int argc UNUSED_PARAM, cha
+ 
+ 		/* workaround warp_clock() on first invocation */
+ 		memset(&tz, 0, sizeof(tz));
+-		syscall(SYS_settimeofday, NULL, &tz);
++#if LIBC_IS_MUSL
++    /* musl libc does not pass tz argument to syscall
++     * because "it's deprecated by POSIX, therefore it's fine
++     * if we gratuitously break stuff" :(
++     */
++#if !defined(SYS_settimeofday) && defined(SYS_settimeofday_time32)
++# define SYS_settimeofday SYS_settimeofday_time32
++#endif
++    ret = syscall(SYS_settimeofday, NULL, &tz);
++#else
++    ret = settimeofday(NULL, &tz);
++#endif
+ 
+ 		memset(&tz, 0, sizeof(tz));
+ #ifdef __USE_MISC
+@@ -276,7 +299,20 @@ int date_main(int argc UNUSED_PARAM, cha
+ 		tz.tz_minuteswest = -(tm_time.__tm_gmtoff / 60);
+ #endif
+ 
+-		if (syscall(SYS_settimeofday, NULL, &tz))
++#if LIBC_IS_MUSL
++    /* musl libc does not pass tz argument to syscall
++     * because "it's deprecated by POSIX, therefore it's fine
++     * if we gratuitously break stuff" :(
++     */
++#if !defined(SYS_settimeofday) && defined(SYS_settimeofday_time32)
++# define SYS_settimeofday SYS_settimeofday_time32
++#endif
++    ret = syscall(SYS_settimeofday, NULL, &tz);
++#else
++    ret = settimeofday(NULL, &tz);
++#endif
++
++		if (ret)
+ 		{
+ 			bb_perror_msg("can't set kernel time zone");
+ 			return EXIT_FAILURE;

@@ -1,0 +1,47 @@
+--- u-boot-2020.01/Makefile	2023-04-18 19:31:59.869798815 +0800
++++ u-boot-2020.01/Makefile.patch	2023-04-18 17:15:49.344420000 +0800
+@@ -1697,11 +1697,11 @@
+ 	@tools/prelink-riscv $@ 0
+ endif
+
+-ifeq ($(CONFIG_HSAN), y)
+-ifeq ($(CONFIG_DDR_INIT), y)
+-	$(OBJCOPY) --gap-fill=0xff -O binary $(srctree)/../src_hisi/build/ddr_init.S.o hi_ddr_init.bin;
+-endif
+-endif
++# ifeq ($(CONFIG_HSAN), y)
++# ifeq ($(CONFIG_DDR_INIT), y)
++# 	$(OBJCOPY) --gap-fill=0xff -O binary $(srctree)/../src_hisi/build/ddr_init.S.o hi_ddr_init.bin;
++# endif
++# endif
+
+ quiet_cmd_sym ?= SYM     $@
+       cmd_sym ?= $(OBJDUMP) -t $< > $@
+@@ -1784,8 +1784,8 @@
+ prepare: prepare0 u-boot-src-hisi-build
+
+ u-boot-src-hisi-build :
+-	sh ./$(srctree)/../src_hisi/hi_uboot_build.sh clean
+-	sh ./$(srctree)/../src_hisi/hi_uboot_build.sh
++# sh ./$(srctree)/../src_hisi/hi_uboot_build.sh clean
++# sh ./$(srctree)/../src_hisi/hi_uboot_build.sh
+ else
+ prepare: prepare0
+ endif
+
+Common subdirectories: u-boot-2020.01/scripts/basic and u-boot-2020.01/scripts.patch/basic
+Common subdirectories: u-boot-2020.01/scripts/coccinelle and u-boot-2020.01/scripts.patch/coccinelle
+Common subdirectories: u-boot-2020.01/scripts/dtc and u-boot-2020.01/scripts.patch/dtc
+Common subdirectories: u-boot-2020.01/scripts/kconfig and u-boot-2020.01/scripts.patch/kconfig
+diff -u u-boot-2020.01/scripts/Makefile.autoconf u-boot-2020.01/scripts.patch/Makefile.autoconf
+--- u-boot-2020.01/scripts/Makefile.autoconf	2023-04-04 09:29:09.882353523 +0800
++++ u-boot-2020.01/scripts.patch/Makefile.autoconf	2023-04-04 09:36:00.153609900 +0800
+@@ -107,7 +107,7 @@
+ 	echo \#define CONFIG_BOARDDIR board/$(if $(VENDOR),$(VENDOR)/)$(BOARD);\
+ 	echo \#include \<config_defaults.h\>;				\
+ 	echo \#include \<config_uncmd_spl.h\>;				\
+-	echo \#include \<$(srctree)/../../src_hisi/arch/arm/$(BOARD)/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
++	echo \#include \<$(CONFIG_UBOOT_DRV_DIR)/uboot/arch/arm/$(BOARD)/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
+ 	echo \#include \<asm/config.h\>;				\
+ 	echo \#include \<linux/kconfig.h\>;				\
+ 	echo \#include \<config_fallbacks.h\>;)

@@ -1,0 +1,12 @@
+diff -urN a/attr.c b/attr.c
+--- a/attr.c	2024-11-09 17:46:30.031511856 +0800
++++ b/attr.c	2024-11-09 19:24:48.591353000 +0800
+@@ -618,7 +618,7 @@
+ 	
+ 	tlen = NLMSG_ALIGN(msg->nm_nlh->nlmsg_len) + nla_total_size(attrlen);
+ 
+-	if ((tlen + msg->nm_nlh->nlmsg_len) > msg->nm_size)
++	if ((size_t)tlen > msg->nm_size)
+ 		return NULL;
+ 
+ 	nla = (struct nlattr *) nlmsg_tail(msg->nm_nlh);

@@ -1,0 +1,12 @@
+diff -urN a/iwinfo_nl80211.c b/iwinfo_nl80211.c
+--- a/iwinfo_nl80211.c	2024-09-11 13:45:35.041683277 +0800
++++ b/iwinfo_nl80211.c	2024-09-11 13:48:34.420865486 +0800
+@@ -898,7 +898,7 @@
+ 	if (!phy)
+ 		return 0;
+ 
+-	snprintf(buf, sizeof(buf), "/var/run/hostapd-%s.conf", phy);
++	snprintf(buf, sizeof(buf), "/var/run/hostapd-%s.conf", ifname);
+ 	fp = fopen(buf, "r");
+ 
+ 	if (!fp)

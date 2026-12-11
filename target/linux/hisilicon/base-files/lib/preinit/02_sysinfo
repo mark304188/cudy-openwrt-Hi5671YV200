@@ -1,0 +1,10 @@
+do_sysinfo_generic() {
+	[ -d /proc/device-tree ] || return
+	mkdir -p /tmp/sysinfo
+	if [ -e /tmp/sysinfo/board_name ] ; then
+		return 0
+	fi
+	echo "$(strings -n 2 /proc/device-tree/board_name | head -1)" > /tmp/sysinfo/board_name
+}
+
+boot_hook_add preinit_main do_sysinfo_generic

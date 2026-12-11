@@ -1,0 +1,27 @@
+if TARGET_QISHAN
+
+config HSAN
+	bool "CONFIG_HSAN macro"
+	default y
+	
+config DDR_INIT
+	bool "CONFIG_DDR_INIT macro"
+	default y
+
+config CHIP_QISHAN
+	bool "CONFIG_CHIP_QISHAN macro"
+	default y
+
+config SYS_VENDOR
+	default "hisilicon"
+
+config SYS_BOARD
+	default "qishan"
+
+config SYS_SOC
+	default "qishan"
+
+config SYS_CONFIG_NAME
+	default "qishan"
+
+endif

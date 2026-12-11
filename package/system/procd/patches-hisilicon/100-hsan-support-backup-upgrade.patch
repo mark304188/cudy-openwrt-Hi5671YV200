@@ -1,0 +1,123 @@
+diff -urN a/system.c b/system.c
+--- a/system.c	2024-11-23 18:46:32.916784929 +0800
++++ b/system.c	2024-11-23 18:50:15.813875212 +0800
+@@ -811,8 +811,6 @@
+ 		return UBUS_STATUS_NOT_SUPPORTED;
+ 	}
+ 
+-	service_stop_all();
+-
+ 	sysupgrade_exec_upgraded(blobmsg_get_string(tb[SYSUPGRADE_PREFIX]),
+ 				 blobmsg_get_string(tb[SYSUPGRADE_PATH]),
+ 				 tb[SYSUPGRADE_BACKUP] ? blobmsg_get_string(tb[SYSUPGRADE_BACKUP]) : NULL,
+diff -urN a/sysupgrade.c b/sysupgrade.c
+--- a/sysupgrade.c	2024-11-23 18:46:32.916784929 +0800
++++ b/sysupgrade.c	2024-11-23 18:40:41.530330100 +0800
+@@ -30,19 +30,6 @@
+ 			      struct blob_attr *options)
+ {
+ 	char *wdt_fd = watchdog_fd();
+-	char *argv[] = { "/sbin/upgraded", NULL, NULL, NULL};
+-	struct blob_attr *option;
+-	int rem;
+-	int ret;
+-
+-	ret = chroot(prefix);
+-	if (ret < 0) {
+-		fprintf(stderr, "Failed to chroot for upgraded exec.\n");
+-		return;
+-	}
+-
+-	argv[1] = path;
+-	argv[2] = command;
+ 
+ 	if (wdt_fd) {
+ 		watchdog_set_cloexec(false);
+@@ -52,63 +39,18 @@
+ 	if (backup)
+ 		setenv("UPGRADE_BACKUP", backup, 1);
+ 
+-	blobmsg_for_each_attr(option, options, rem) {
+-		const char *prefix = "UPGRADE_OPT_";
+-		char value[11];
+-		char *name;
+-		char *c;
+-		int tmp;
+-
+-		if (asprintf(&name, "%s%s", prefix, blobmsg_name(option)) <= 0)
+-			continue;
+-		for (c = name + strlen(prefix); *c; c++) {
+-			if (isalnum(*c) || *c == '_') {
+-				*c = toupper(*c);
+-			} else {
+-				c = NULL;
+-				break;
+-			}
+-		}
+-
+-		if (!c) {
+-			fprintf(stderr, "Option \"%s\" contains invalid characters\n",
+-				blobmsg_name(option));
+-			free(name);
+-			continue;
+-		}
+-
+-		switch (blobmsg_type(option)) {
+-		case BLOBMSG_TYPE_INT32:
+-			tmp = blobmsg_get_u32(option);
+-			break;
+-		case BLOBMSG_TYPE_INT16:
+-			tmp = blobmsg_get_u16(option);
+-			break;
+-		case BLOBMSG_TYPE_INT8:
+-			tmp = blobmsg_get_u8(option);
+-			break;
+-		default:
+-			fprintf(stderr, "Option \"%s\" has unsupported type: %d\n",
+-				blobmsg_name(option), blobmsg_type(option));
+-			free(name);
+-			continue;
+-		}
+-		snprintf(value, sizeof(value), "%u", tmp);
+-
+-		setenv(name, value, 1);
+-
+-		free(name);
++	char str[256];
++	int len =  strlen(path) + strlen(command);
++	if (len > 255) {
++		fprintf(stderr, "The length of path and command is invalid.\n");
++		return;
+ 	}
+ 
+-	execvp(argv[0], argv);
++	sprintf(str, "/sbin/upgraded %s %s", path, command);
++	system(str);
+ 
+ 	/* Cleanup on failure */
+ 	fprintf(stderr, "Failed to exec upgraded.\n");
+ 	unsetenv("WDTFD");
+ 	watchdog_set_cloexec(true);
+-	ret = chroot(".");
+-	if (ret < 0) {
+-		fprintf(stderr, "Failed to reset chroot, exiting.\n");
+-		exit(EXIT_FAILURE);
+-	}
+ }
+diff -urN a/upgraded/upgraded.c b/upgraded/upgraded.c
+--- a/upgraded/upgraded.c	2024-11-23 18:46:32.920784957 +0800
++++ b/upgraded/upgraded.c	2024-11-23 18:50:35.164041894 +0800
+@@ -65,13 +65,6 @@
+ 
+ int main(int argc, char **argv)
+ {
+-	pid_t p = getpid();
+-
+-	if (p != 1) {
+-		fprintf(stderr, "this tool needs to run as pid 1\n");
+-		return 1;
+-	}
+-
+ 	int fd = open("/", O_DIRECTORY|O_PATH);
+ 	if (fd < 0) {
+ 		fprintf(stderr, "unable to open prefix directory: %m\n");

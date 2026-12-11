@@ -1,0 +1,14 @@
+diff -urN a/fs/pstore/Kconfig b/fs/pstore/Kconfig
+--- a/fs/pstore/Kconfig	2024-11-27 14:27:45.865448025 +0800
++++ b/fs/pstore/Kconfig	2024-11-27 14:29:28.788869581 +0800
+@@ -166,7 +166,9 @@
+ 	tristate "Log panic/oops to a block device"
+ 	depends on PSTORE
+ 	depends on BLOCK
+-	depends on BROKEN
++##ifndef CONFIG_HSAN
++	#depends on BROKEN
++##endif
+ 	select PSTORE_ZONE
+ 	default n
+ 	help

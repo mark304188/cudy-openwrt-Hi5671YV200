@@ -1,0 +1,40 @@
+#!/bin/sh /etc/rc.common
+# Copyright (C) 2006-2011 OpenWrt.org
+
+START=15
+. /lib/functions.sh
+fixup_mac() {
+    fac_sysinfo="/usr/local/factory/sysinfo"
+    lan_list='eth1 eth2 eth3'
+    if [ -f $fac_sysinfo ]; then
+        mac=$(cat $fac_sysinfo | grep gateway_mac | cut -d "'" -f2)
+    else
+        echo "The fac_sysinfo file does not exist."
+        return 0
+    fi
+
+    uci_set network "@device[0]" macaddr "$mac"
+    idx=1
+    num_5=`echo $mac | awk -F: '{print $5}'`
+    fifth_item=$(printf "%d" 0x$num_5)
+    for lan in $lan_list; do
+        res=`expr $fifth_item + $idx`
+        if [ $res -gt 255 ]; then
+            res=$(($res - 256))
+        fi
+        res=$(printf "%02x" $res)
+        lan_mac=$(echo ${mac:0:12}$res${mac:14:17})
+        uci_set network "@device[$idx]" macaddr "$lan_mac"
+        echo $lan $lan_mac
+        idx=$((idx+1))
+    done
+    uci commit network
+}
+
+start(){
+	mkdir -p /var/lock
+
+	fixup_mac
+	#WIFI ko insmod
+	/usr/bin/wifi_init.sh
+}

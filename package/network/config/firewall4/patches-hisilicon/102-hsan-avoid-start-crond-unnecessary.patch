@@ -1,0 +1,14 @@
+diff -urN a/root/etc/init.d/firewall b/root/etc/init.d/firewall
+--- a/root/etc/init.d/firewall	2025-07-11 14:05:39.220293338 +0800
++++ b/root/etc/init.d/firewall	2025-07-11 14:05:47.974363681 +0800
+@@ -401,7 +401,9 @@
+     #clean at task
+     for job in $(atq -q z | awk '{print $1}'); do atrm $job; done
+     #clean cron task
+-    (crontab -l | grep -v '#task for fw4') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++    if (crontab -l 2>/dev/null | grep -qE -v '^#|^$'); then
++        (crontab -l | grep -v '#task for fw4') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++    fi
+     config_load firewall
+     config_foreach add_refresh_task rule
+     config_foreach add_refresh_task nat

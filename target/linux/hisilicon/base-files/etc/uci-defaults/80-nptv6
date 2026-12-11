@@ -1,0 +1,13 @@
+#!/bin/sh
+
+uci -q batch <<-EOT
+	delete firewall.nptv6
+	set firewall.nptv6=include
+	set firewall.nptv6.type=script
+    set firewall.nptv6.enabled=1
+    set firewall.nptv6.fw4_compatible=1
+	set firewall.nptv6.path=/usr/bin/wan_nptv6.sh
+	commit firewall
+EOT
+
+exit 0

@@ -1,0 +1,40 @@
+#! /bin/bash
+
+current_path=`pwd`
+src_path=$2
+chip_name=$1
+linux_patch=$3
+toolchain_patch=$4
+chip_patch=$5
+kernel_version=$6
+toolchain_name=$7
+tools_path=$8
+
+cd ${src_path}/../
+
+mkdir -p release/image/${chip_name}/
+read_path=./release/image/${chip_name}
+
+mkdir ${read_path}/micro
+mkdir ${read_path}/linux
+mkdir ${read_path}/plt
+mkdir ${read_path}/toolchain
+
+mkdir -p ${read_path}/wifi/bin
+mkdir -p ${read_path}/wifi/lib/ko
+mkdir -p ${read_path}/wifi/lib/so
+
+cp ./images/*  ${read_path}/plt/
+
+cp ./rootfs/lib/firmware/lsw/hi_psa_v10_fw.bin ${read_path}/micro/
+cp ./rootfs/lib/firmware/lsw/hi_psa_v20_fw.bin ${read_path}/micro/
+cp -rf ${toolchain_patch}/../${toolchain_name} ${read_path}/toolchain/
+
+cd ${tools_path}
+
+./tuxera_update.sh --output-dir ${linux_patch}/linux/${kernel_version} --source-dir ${linux_patch}/linux/${kernel_version}
+
+tar -xf ${tools_path}/atp_kernel.tar.bz2 -C ${src_path}/../release/image/${chip_name}/linux/
+rm ${tools_path}/atp_kernel.tar.bz2
+rm -rf ${src_path}/../release/image/${chip_name}/linux/${kernel_version}/kernel
+mv ${src_path}/../release/image/${chip_name}/linux/kernel ${src_path}/../release/image/${chip_name}/linux/${kernel_version}

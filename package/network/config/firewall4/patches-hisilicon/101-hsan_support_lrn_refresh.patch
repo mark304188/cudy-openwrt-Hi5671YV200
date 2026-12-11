@@ -1,0 +1,396 @@
+diff -urN a/root/etc/init.d/firewall b/root/etc/init.d/firewall
+--- a/root/etc/init.d/firewall	2025-02-25 22:13:20.942878689 +0800
++++ b/root/etc/init.d/firewall	2025-02-25 22:14:50.712317474 +0800
+@@ -20,8 +20,391 @@
+ 	fw4 flush
+ }
+ 
++_cron_restart()
++{
++    /etc/init.d/cron restart > /dev/null
++}
++
++_add_cron_script()
++{
++    (crontab -l ; echo "$1") | sort | uniq | crontab -
++    _cron_restart
++}
++
++_rm_cron_script()
++{
++    crontab -l | grep -v "$1" | sort | uniq | crontab -
++    _cron_restart
++}
++
++_format_dow_list()
++{
++    week="Sun Mon Tue Wed Thu Fri Sat"
++    local dow=$1
++    result=""
++
++    for day in $dow
++    do
++        position=$(echo $week | awk -v day="$day" '{for(i=1;i<=NF;i++) if($i==day) print i}')
++        current_day=$(echo $week | cut -d' ' -f$position)
++        next_position=$((position + 1))
++        if [ $next_position -le 7 ]; then
++               next_day=$(echo $week | cut -d' ' -f$next_position)
++        else
++            next_day=$(echo $week | cut -d' ' -f$((next_position%7)))
++        fi
++        result="$result $current_day $next_day"
++    done
++
++    result=$(echo $result | tr ' ' '\n' | sort -u | tr '\n' ' ')
++
++    result=$(echo $result | sed 's/^ //')
++
++    local flist=""
++    local day
++    for day in ${result}
++    do
++        if [ ! -z ${flist} ]; then
++            flist="${flist},"
++        fi
++        flist="${flist}${day:0:3}"
++    done
++    echo "${flist}"
++}
++
++get_hh_from_time()
++{
++    local time="$1"
++    hh=$(echo $time | cut -d: -f1)
++    mm=$(echo $time | cut -d: -f2)
++    ss=$(echo $time | cut -d: -f3)
++    next_total_seconds=$(expr $hh \* 3600 + $mm \* 60 + $ss)
++    if [ "$ss" != "00" ]; then
++        next_total_seconds=$(expr $next_total_seconds + 60)
++    fi
++    hh=$(expr $next_total_seconds / 3600 % 24 )
++    echo "${hh}"
++}
++
++get_mm_from_time()
++{
++    local time="$1"
++    hh=$(echo $time | cut -d: -f1)
++    mm=$(echo $time | cut -d: -f2)
++    ss=$(echo $time | cut -d: -f3)
++    next_total_seconds=$(expr $hh \* 3600 + $mm \* 60 + $ss)
++    if [ "$ss" != "00" ]; then
++        next_total_seconds=$(expr $next_total_seconds + 60)
++    fi
++    mm=$(expr $next_total_seconds / 60 % 60 )
++    echo "${mm}"
++}
++add_at_clear_task()
++{
++    local date="$1"
++    date=$(date -d $date "+%Y%m%d%H%M")
++    echo "echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush" | at -q z -t $date; /etc/init.d/atd restart
++}
++
++add_time_crontab_task_now()
++{
++    local cfg="$1"
++    local start_time="$2"
++    local stop_time="$3"
++
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        (crontab -l ; echo "$start_mm $start_hh * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab -
++    fi
++
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        (crontab -l ; echo "$stop_mm $stop_hh * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab -
++    fi
++    (crontab -l ; echo "0 0 * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++
++}
++
++add_time_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local start_time="$3"
++    local stop_time="$4"
++    local at_task
++    date=$(date -d $date "+%Y%m%d%H%M")
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        at_task="(crontab -l ; echo '$start_mm $start_hh * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab -"
++     fi
++
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        at_task="$at_task;(crontab -l ; echo '$stop_mm $stop_hh * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab -"
++    fi
++    at_task="$at_task;(crontab -l ; echo '0 0 * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++}
++
++del_time_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local start_time="$3"
++    local stop_time="$4"
++    local at_task
++
++    date=$(date -d $date "+%Y%m%d%H%M")
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        at_task="crontab -l | grep -v '$start_mm $start_hh \* \* \* echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg'| sort | uniq | crontab -"
++    fi
++
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        at_task="$at_task;crontab -l | grep -v '$stop_mm $stop_hh \* \* \* echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg' | sort | uniq | crontab - "
++    fi
++    at_task="$at_task;crontab -l | grep -v '0 0 \* \* \* echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg' | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++}
++
++add_weekday_crontab_task_now()
++{
++    local cfg="$1"
++    local dow="$2"
++    local fdow=$(_format_dow_list "$dow")
++
++    (crontab -l ; echo "0 0 * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++}
++
++add_weekday_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local dow="$3"
++    local fdow=$(_format_dow_list "$dow")
++    local at_task
++    date=$(date -d $date "+%Y%m%d%H%M")
++    at_task="(crontab -l ; echo '0 0 * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++}
++
++del_weekday_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local dow="$3"
++    local at_task
++    local fdow=$(_format_dow_list "$dow")
++    date=$(date -d $date "+%Y%m%d%H%M")
++    at_task="crontab -l | grep -v '0 0 \* \* $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg' | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++}
++
++add_time_weekday_crontab_task_now()
++{
++    local cfg="$1"
++    local dow="$2"
++    local fdow=$(_format_dow_list "$dow")
++    local start_time="$3"
++    local stop_time="$4"
++
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        (crontab -l ; echo "$start_mm $start_hh * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab -
++    fi
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        (crontab -l ; echo "$stop_mm $stop_hh * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab -
++    fi
++    (crontab -l ; echo "0 0 * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg") | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++    
++}
++add_time_weekday_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local dow="$3"
++    local fdow=$(_format_dow_list "$dow")
++    local start_time="$4"
++    local stop_time="$5"
++    local at_task
++
++    date=$(date -d $date "+%Y%m%d%H%M")
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        at_task="(crontab -l ; echo '$start_mm $start_hh * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab -"
++    fi
++
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        at_task="$at_task;(crontab -l ; echo '$stop_mm $stop_hh * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab -"
++    fi
++    at_task="$at_task;(crontab -l ; echo '0 0 * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++
++}
++del_time_weekday_crontab_task()
++{
++    local cfg="$1"
++    local date="$2"
++    local dow="$3"
++    local fdow=$(_format_dow_list "$dow")
++    local start_time="$4"
++    local stop_time="$5"
++    local at_task
++
++    date=$(date -d $date "+%Y%m%d%H%M")
++    if [ -n "$start_time" ];then
++        start_hh=$(get_hh_from_time "$start_time")
++        start_mm=$(get_mm_from_time "$start_time")
++        at_task="crontab -l | grep -v '$start_mm $start_hh \* \* $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg'| sort | uniq | crontab -"
++    fi
++
++    if [ -n "$stop_time" ];then
++        stop_hh=$(get_hh_from_time "$stop_time")
++        stop_mm=$(get_mm_from_time "$stop_time")
++        at_task="$at_task;crontab -l | grep -v '$stop_mm $stop_hh \* \* $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg' | sort | uniq | crontab -"
++    fi
++    at_task="$at_task;(crontab -l | grep -v '0 0 \* \* $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null"
++    at_task="$at_task;echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush"
++    echo "$at_task"| at -q z -t $date; /etc/init.d/atd restart
++}
++deal_starttimelaterthanstoptime()
++{
++    local starttime="$1"
++    local stoptime="$2"
++    starthh=$(echo $starttime | cut -d: -f1)
++    startmm=$(echo $starttime | cut -d: -f2)
++    startss=$(echo $starttime | cut -d: -f3)
++    stophh=$(echo $stoptime | cut -d: -f1)
++    stopmm=$(echo $stoptime | cut -d: -f2)
++    stopss=$(echo $stoptime | cut -d: -f3)
++    starttotalsecond=$(expr $starthh \* 3600 + $startmm \* 60 + $startss)
++    stoptotalsecond=$(expr $stophh \* 3600 + $stopmm \* 60 + $stopss)
++    if [ $starttotalsecond -gt $stoptotalsecond ] && [ "$startss" = "00" ]; then
++        starttotalsecond=$(expr $starttotalsecond + 60)
++        starthh=$(expr $starttotalsecond / 3600 % 24 )
++        startmm=$(expr $starttotalsecond / 60 % 60 )
++        echo "$starthh:$startmm:$startss"
++    else
++        echo "$starttime"
++    fi
++}
++add_refresh_task()
++{
++    local cfg="$1"
++    local start_time
++    config_get start_time "$cfg" start_time
++    local stop_time
++    config_get stop_time "$cfg" stop_time
++    local start_date
++    config_get start_date "$cfg" start_date
++    local stop_date
++    config_get stop_date "$cfg" stop_date
++    local weekdays
++    config_get weekdays "$cfg" weekdays
++    local enabled
++    config_get enabled "$cfg" enabled 1
++    if [ "$enabled" != "1" ]; then
++        echo "firewall rule is disabled in UCI"
++        return 1
++    fi
++    #deal starttime later then stoptime,if start ss is zero add one minute
++    if [ -n "$start_time" ] && [ -n "$stop_time" ]; then
++        start_time=$(deal_starttimelaterthanstoptime "$start_time" "$stop_time")
++    fi
++
++    if [ -n "$start_date" -o -n "$stop_date" ] && [ -z "$weekdays" ] && [ -z "$start_time" ] && [ -z "$stop_time" ]; then
++        [ -n "$start_date" ] && add_at_clear_task "$start_date"
++        [ -n "$stop_date" ] && add_at_clear_task "$stop_date"
++    elif [ -n "$start_date" -o -n "$stop_date" ] && [ -z "$weekdays" ] && [ -n "$start_time" -o -n "$stop_time" ]; then
++        if [ -n "$start_date" ]; then
++            add_time_crontab_task $cfg $start_date $start_time $stop_time
++        else
++            add_time_crontab_task_now $cfg $start_time $stop_time
++        fi
++        [ -n "$stop_date" ] && del_time_crontab_task $cfg $stop_date $start_time $stop_time
++    elif [ -n "$start_date" -o -n "$stop_date" ] && [ -n "$weekdays" ]  && [ -z "$start_time" ] && [ -z "$stop_time" ]; then
++        if [ -n "$start_date" ]; then
++            add_weekday_crontab_task $cfg $start_date "$weekdays"
++        else
++            add_weekday_crontab_task_now $cfg "$weekdays"
++        fi
++        [ -n "$stop_date" ] && del_weekday_crontab_task $cfg $stop_date "$weekdays"
++    elif [ -n "$start_date" -o -n "$stop_date" ] && [ -n "$weekdays" ] && [ -n "$start_time" -o -n "$stop_time" ]; then
++        if [ -n "$start_date" ]; then
++            add_time_weekday_crontab_task $cfg $start_date "$weekdays" $start_time $stop_time  
++        else
++            add_time_weekday_crontab_task_now $cfg "$weekdays" $start_time $stop_time  
++        fi
++        [ -n "$stop_date" ] && del_time_weekday_crontab_task $cfg $stop_date "$weekdays" $start_time $stop_time
++    elif [ -z "$start_date" ] && [ -z "$stop_date" ] && [ -n "$weekdays" ] && [ -z "$start_time" ] && [ -z "$stop_time" ]; then
++        local fdow=$(_format_dow_list "$weekdays")
++        local weekday_cron_entry="0 0 * * ${fdow} echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++        _add_cron_script "${weekday_cron_entry}"
++    elif [ -z "$start_date" ] && [ -z "$stop_date" ] && [ -z "$weekdays" ] && [ -n "$start_time" -o -n "$stop_time" ]; then
++        if [ -n "$start_time" ]; then
++            start_hh=$(get_hh_from_time "$start_time")
++            start_mm=$(get_mm_from_time "$start_time")
++            local starttime_cron_entry="${start_mm} ${start_hh} * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++            _add_cron_script "${starttime_cron_entry}"
++        fi
++        if [ -n "$stop_time" ]; then
++            stop_hh=$(get_hh_from_time "$stop_time")
++            stop_mm=$(get_mm_from_time "$stop_time")
++            local stoptime_cron_entry="${stop_mm} ${stop_hh} * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++            _add_cron_script "${stoptime_cron_entry}"
++        fi
++        local zero_cron_entry="0 0 * * * echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++        _add_cron_script "${zero_cron_entry}"
++    elif [ -z "$start_date" ] && [ -z "$stop_date" ] && [ -n "$weekdays" ] && [ -n "$start_time" -o -n "$stop_time" ]; then
++        local fdow=$(_format_dow_list "$weekdays")
++        if [ -n "$start_time" ]; then
++            start_hh=$(get_hh_from_time "$start_time")
++            start_mm=$(get_mm_from_time "$start_time")
++            local starttime_cron_entry="${start_mm} ${start_hh} * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++            _add_cron_script "${starttime_cron_entry}"
++        fi
++        if [ -n "$stop_time" ]; then
++            stop_hh=$(get_hh_from_time "$stop_time")
++            stop_mm=$(get_mm_from_time "$stop_time")
++            local stoptime_cron_entry="${stop_mm} ${stop_hh} * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++            _add_cron_script "${stoptime_cron_entry}"
++        fi
++        local zero_cron_entry="0 0 * * $fdow echo f > /proc/net/nf_conntrack; echo 0 > /proc/hsan/cfe/lrn/lrn_flush #task for fw4 $cfg"
++        _add_cron_script "${zero_cron_entry}"
++    fi
++}
++
+ reload_service() {
+-	fw4 reload
++    fw4 reload
++    #clean nf_conntrack
++    #echo f > /proc/net/nf_conntrack
++    #clean lrn
++    #echo 0 > /proc/hsan/cfe/lrn/lrn_flush
++    #clean at task
++    for job in $(atq -q z | awk '{print $1}'); do atrm $job; done
++    #clean cron task
++    (crontab -l | grep -v '#task for fw4') | sort | uniq | crontab - ;/etc/init.d/cron restart > /dev/null
++    config_load firewall
++    config_foreach add_refresh_task rule
++    config_foreach add_refresh_task nat
+ }
+ 
+ boot() {

@@ -1,0 +1,915 @@
+diff -urN a/arch/arm/boot/compressed/head.S b/arch/arm/boot/compressed/head.S
+--- a/arch/arm/boot/compressed/head.S	2024-11-18 22:03:46.005428581 +0800
++++ b/arch/arm/boot/compressed/head.S	2024-11-18 22:08:21.238796364 +0800
+@@ -268,7 +268,13 @@
+ 		 * of this range.
+ 		 */
+ 		mov	r4, pc
++#if (defined CONFIG_HSAN)
++		/* 2MB aligned */
++		lsr	r4, r4, #20
++		lsl	r4, r4, #20
++#else
+ 		and	r4, r4, #0xf8000000
++#endif /* CONFIG_HSAN */
+ 		/* Determine final kernel image address. */
+ 		add	r4, r4, #TEXT_OFFSET
+ #else
+diff -urN a/arch/arm/include/asm/io.h b/arch/arm/include/asm/io.h
+--- a/arch/arm/include/asm/io.h	2024-11-18 22:03:47.181451552 +0800
++++ b/arch/arm/include/asm/io.h	2024-11-18 22:08:21.238796364 +0800
+@@ -197,7 +197,11 @@
+ #ifdef CONFIG_NEED_MACH_IO_H
+ #include <mach/io.h>
+ #elif defined(CONFIG_PCI)
++#if (defined CONFIG_HSAN)
++#define IO_SPACE_LIMIT	((resource_size_t)0xffffffff)
++#else
+ #define IO_SPACE_LIMIT	((resource_size_t)0xfffff)
++#endif
+ #define __io(a)		__typesafe_io(PCI_IO_VIRT_BASE + ((a) & IO_SPACE_LIMIT))
+ #else
+ #define __io(a)		__typesafe_io((a) & IO_SPACE_LIMIT)
+diff -urN a/arch/arm/include/debug/uncompress.h b/arch/arm/include/debug/uncompress.h
+--- a/arch/arm/include/debug/uncompress.h	2024-11-18 22:03:47.249452881 +0800
++++ b/arch/arm/include/debug/uncompress.h	2024-11-18 22:08:21.238796364 +0800
+@@ -1,4 +1,6 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
++#ifndef CONFIG_HSAN
++
+ #ifdef CONFIG_DEBUG_UNCOMPRESS
+ extern void putc(int c);
+ #else
+@@ -6,3 +8,157 @@
+ #endif
+ static inline void flush(void) {}
+ static inline void arch_decomp_setup(void) {}
++
++#else /* CONFIG_HSAN */
++
++#ifdef CONFIG_CHIP_REG_BASE_UART_EDB
++
++#ifdef CONFIG_SERIAL_AMBA_PL011
++
++#define AMBA_UART_DR	(*(volatile unsigned int *)(CONFIG_CHIP_REG_BASE_UART_EDB))
++#define AMBA_UART_FR	(*(volatile unsigned int *)(CONFIG_CHIP_REG_BASE_UART_EDB + 0x18))
++
++static inline void putc(int c)
++{
++    while ((AMBA_UART_FR & 0x20) != 0x0)
++        barrier();
++
++    AMBA_UART_DR = c;
++}
++
++static inline void flush(void)
++{
++    while ((AMBA_UART_FR & 0x20) != 0x0)
++        barrier();
++}
++
++static inline void arch_decomp_setup(void) {}
++
++#endif /* CONFIG_SERIAL_AMBA_PL011 */
++
++#ifdef CONFIG_SERIAL_8250
++
++#define AMBA_UART_DR	(*(volatile unsigned int *)(CONFIG_CHIP_REG_BASE_UART_EDB))
++#define AMBA_UART_TFL	(*(volatile unsigned int *)(CONFIG_CHIP_REG_BASE_UART_EDB + 0x7c))
++#define AMBA_UART_FR	(*(volatile unsigned int *)(CONFIG_CHIP_REG_BASE_UART_EDB + 0x14))
++
++static inline void putc(int c)
++{
++    while ((AMBA_UART_FR & 0x20) != 0x20)
++        barrier();
++
++    AMBA_UART_DR = c;
++}
++
++static inline void flush(void)
++{
++    while (AMBA_UART_TFL & 0x1)
++        barrier();
++}
++
++static inline void arch_decomp_setup(void) {}
++#endif /* CONFIG_SERIAL_8250 */
++
++#else /* CONFIG_CHIP_REG_BASE_UART_EDB */
++
++#include <asm/setup.h>
++
++#define SERIAL_IP_PL011 0x11
++#define SERIAL_IP_DW8250 0x8250
++#define ATAGS_OFFSET_A 0x1000
++#define ATAGS_OFFSET_B 0x100
++#define MAX_ATAGS_SIZE 0x4000
++#define ATAG_CORE_SIZE_EMPTY ((2 * 4) >> 2)
++
++unsigned int g_uart_base;
++unsigned int g_uart_ip;
++
++static int32_t find_serial_tag(struct tag *tag)
++{
++	/* verify the ATAG, reference arch/arm/boot/compressed/atags_to_fdt.c */
++	if (tag->hdr.tag != ATAG_CORE || (tag->hdr.size != tag_size(tag_core) &&
++		tag->hdr.size != ATAG_CORE_SIZE_EMPTY))
++		return -1;
++
++	for (; tag->hdr.size != 0 && (tag->hdr.size < MAX_ATAGS_SIZE); tag = tag_next(tag)) {
++		if (tag->hdr.tag == ATAG_SERIAL) {
++			g_uart_base = tag->u.serialnr.low;
++			g_uart_ip = tag->u.serialnr.high;
++			return 0;
++		}
++	}
++	return -1;
++}
++
++static void arch_decomp_setup(void)
++{
++	int32_t ret;
++
++	ret = find_serial_tag((struct tag *)(CONFIG_PHYS_OFFSET + ATAGS_OFFSET_A));
++	if (ret == 0)
++		return;
++	ret = find_serial_tag((struct tag *)(CONFIG_PHYS_OFFSET + ATAGS_OFFSET_B));
++	if (ret == 0)
++		return;
++	g_uart_base = 0;
++	g_uart_ip = 0;
++}
++
++static inline void pl011_putc(int c)
++{
++	volatile unsigned int *amba_uart_dr = (volatile unsigned int *)g_uart_base;
++	volatile unsigned int *amba_uart_fr = (volatile unsigned int *)(g_uart_base + 0x18);
++
++	while ((*amba_uart_fr & 0x20) != 0x0)
++		barrier();
++
++	*amba_uart_dr = c;
++}
++
++static inline void pl011_flush(void)
++{
++	volatile unsigned int *amba_uart_fr = (volatile unsigned int *)(g_uart_base + 0x18);
++
++	while ((*amba_uart_fr & 0x20) != 0x0)
++		barrier();
++}
++
++static inline void dw8250_putc(int c)
++{
++	volatile unsigned int *amba_uart_dr = (volatile unsigned int *)g_uart_base;
++	volatile unsigned int *amba_uart_fr = (volatile unsigned int *)(g_uart_base + 0x14);
++
++	while ((*amba_uart_fr & 0x20) != 0x20)
++		barrier();
++
++	*amba_uart_dr = c;
++}
++
++static inline void dw8250_flush(void)
++{
++	volatile unsigned int *amba_uart_ffl = (volatile unsigned int *)(g_uart_base + 0x7c);
++
++	while (*amba_uart_ffl & 0x1)
++		barrier();
++}
++
++static inline void putc(int c)
++{
++	if (g_uart_ip == SERIAL_IP_PL011)
++		pl011_putc(c);
++	else if (g_uart_ip == SERIAL_IP_DW8250)
++		dw8250_putc(c);
++}
++
++static inline void flush(void)
++{
++	if (g_uart_ip == SERIAL_IP_PL011)
++		pl011_flush();
++	else if (g_uart_ip == SERIAL_IP_DW8250)
++		dw8250_flush();
++}
++
++#endif /* CONFIG_CHIP_REG_BASE_UART_EDB */
++
++#endif /* CONFIG_HSAN */
++
+diff -urN a/arch/arm/Kconfig b/arch/arm/Kconfig
+--- a/arch/arm/Kconfig	2024-11-18 22:03:45.993428346 +0800
++++ b/arch/arm/Kconfig	2024-11-18 22:08:21.234796286 +0800
+@@ -239,7 +239,9 @@
+ 
+ config ARM_PATCH_PHYS_VIRT
+ 	bool "Patch physical to virtual translations at runtime" if EMBEDDED
+-	default y
++##if CONFIG_HSAN
++	#default y
++##endif
+ 	depends on !XIP_KERNEL && MMU
+ 	help
+ 	  Patch phys-to-virt and virt-to-phys translation functions at
+@@ -322,7 +324,10 @@
+ 	select ARCH_SPARSEMEM_ENABLE
+ 	select ARCH_SELECT_MEMORY_MODEL
+ 	select ARM_HAS_SG_CHAIN
+-	select ARM_PATCH_PHYS_VIRT
++##if CONFIG_HSAN
++#	ARM_PATCH_PHYS_VIRT depends on 16M-aligned PHYS_OFFSET
++#	select ARM_PATCH_PHYS_VIRT
++##endif
+ 	select AUTO_ZRELADDR
+ 	select TIMER_OF
+ 	select COMMON_CLK
+diff -urN a/arch/arm/mach-hisi/hi_smc.h b/arch/arm/mach-hisi/hi_smc.h
+--- a/arch/arm/mach-hisi/hi_smc.h	1970-01-01 08:00:00.000000000 +0800
++++ b/arch/arm/mach-hisi/hi_smc.h	2024-11-18 22:08:21.242796442 +0800
+@@ -0,0 +1,42 @@
++/*
++ * Copyright (c) Hisilicon(Shanghai) Technologies Co., Ltd. 2021-2021. All rights reserved.
++ * Description: hsan smc define.
++ * Author : hsan
++ * Create : 2021-07-01
++ * History:
++ */
++
++#include <linux/arm-smccc.h>
++
++#define OPTEE_SMC_RETURN_OK             0x0
++#define OPTEE_SMC_RETURN_ETHREAD_LIMIT  0x1
++#define OPTEE_SMC_RETURN_EBUSY          0x2
++#define OPTEE_SMC_RETURN_ERESUME        0x3
++#define OPTEE_SMC_RETURN_EBADADDR       0x4
++#define OPTEE_SMC_RETURN_EBADCMD        0x5
++#define OPTEE_SMC_RETURN_ENOMEM         0x6
++#define OPTEE_SMC_RETURN_ENOTAVAIL      0x7
++
++/* Base Index of APIs */
++#define API_MONITOR_BASE_INDEX 0x00000100
++
++/* Set the Debug control register */
++#define API_MONITOR_L2CACHE_SETDEBUG_INDEX              (API_MONITOR_BASE_INDEX + 0x00000000)
++/* Clean and invalidate physical address range */
++#define API_MONITOR_L2CACHE_CLEANINVBYPA_INDEX          (API_MONITOR_BASE_INDEX + 0x00000001)
++/* Enables/Disables the PL310 Cache */
++#define API_MONITOR_L2CACHE_SETCONTROL_INDEX            (API_MONITOR_BASE_INDEX + 0x00000002)
++/* Set the Auxiliary Control Register */
++#define API_MONITOR_L2CACHE_SETAUXILIARYCONTROL_INDEX   (API_MONITOR_BASE_INDEX + 0x00000009)
++/* Set the Tag RAM Latency */
++#define API_MONITOR_L2CACHE_SETTAGLATENCY_INDEX         (API_MONITOR_BASE_INDEX + 0x00000011)
++/* Set the Data RAM Latency */
++#define API_MONITOR_L2CACHE_SETDATALATENCY_INDEX        (API_MONITOR_BASE_INDEX + 0x00000012)
++/* Set the Pre-fetch Control Register */
++#define API_MONITOR_L2CACHE_SETPREFETCHCONTROL_INDEX    (API_MONITOR_BASE_INDEX + 0x00000013)
++/* Set the Power Control Register */
++#define API_MONITOR_L2CACHE_SETPOWERCONTROL_INDEX       (API_MONITOR_BASE_INDEX + 0x00000014)
++
++#define SIP_SMC_FAST_CALL_VAL(func_num) \
++	ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32, \
++	ARM_SMCCC_OWNER_SIP, (func_num))
+diff -urN a/arch/arm/mach-hisi/hi_smp.c b/arch/arm/mach-hisi/hi_smp.c
+--- a/arch/arm/mach-hisi/hi_smp.c	1970-01-01 08:00:00.000000000 +0800
++++ b/arch/arm/mach-hisi/hi_smp.c	2024-11-18 22:08:21.242796442 +0800
+@@ -0,0 +1,414 @@
++/*
++ * Copyright (c) Hisilicon(Shanghai) Technologies Co., Ltd. 2021-2021. All rights reserved.
++ * Description: hsan smp.
++ * Author : hsan
++ * Create : 2021-07-01
++ * History: Init.
++ */
++#include <linux/of_address.h>
++#include <linux/clocksource.h>
++#include <linux/irqchip.h>
++#include <linux/kernel.h>
++#include <linux/smp.h>
++#include <linux/io.h>
++#include <linux/delay.h>
++#include <linux/arm-smccc.h>
++#include <asm/mach/arch.h>
++#include <asm/mach/map.h>
++#include <asm/smp_plat.h>
++#include <asm/smp_scu.h>
++#include <asm/cacheflush.h>
++#include <asm/hardware/cache-l2x0.h>
++#include <asm/cacheflush.h>
++#include <asm/cp15.h>
++
++#include "hi_smc.h"
++
++#define HI_REG_LEN  4
++#define HI_SECOND_CPU  1
++#define HI_IRQ_NUM 192
++
++#define HI_LINUX_RSTINFO_CMD   1
++#define HI_LINUX_RSTINFO_PANIC 3
++#define CLEAR_BIT 0
++
++struct hsan_core_info {
++	unsigned int clkoff_bitfield; /* 0:enable,1:disable */
++	unsigned int reset_bitfield; /* 0:unreset,1:reset */
++};
++
++struct hsan_mach_addr {
++	unsigned int ctrl_base; /* sysctrl 基地址   */
++	unsigned int crg_base; /* crg 基地址       */
++	unsigned int reboot_addr; /* reboot寄存器地址 */
++	unsigned int smp_resume_addr; /* 副核解复位基地址 */
++	unsigned int secondary_boot_addr; /* 副核启动入口地址 */
++	unsigned int softrst_val0;
++	unsigned int softrst_val1;
++	uintptr_t record_addr;
++	struct hsan_core_info core_info[CONFIG_NR_CPUS];
++};
++
++struct hsan_mach_addr g_hsan_mach_addr;
++
++static __init struct hsan_mach_addr *hi_get_mach_addr(void)
++{
++	return &g_hsan_mach_addr;
++}
++
++typedef union {
++	struct {
++		unsigned int reserv : 25;
++		unsigned int hard_dog_or_key_rst : 1;
++		unsigned int hard_rst : 4;
++		unsigned int soft_rst : 2;
++	} bits;
++	unsigned int val;
++} rstinfo_reg;
++
++static void __init hi_get_smp_addr(void)
++{
++	struct device_node *np = NULL;
++	unsigned int offset;
++	unsigned int reboot_base_addr;
++	unsigned int reboot_base_index;
++
++	/* 获取crg 基地址 */
++	np = of_find_compatible_node(NULL, NULL, "hsan,crg");
++	if (!np) {
++		pr_err("failed to find hsan,crg node\n");
++		return;
++	}
++
++	g_hsan_mach_addr.crg_base = (unsigned int)of_iomap(np, 0);
++	if (!g_hsan_mach_addr.crg_base) {
++		pr_err("failed to map address\n");
++		return;
++	}
++
++	/* 获取多核启动唤醒 基地址 */
++	if (of_property_read_u32(np, "resume-offset", &offset) < 0) {
++		pr_err("failed to find resume-offset property\n");
++		return;
++	}
++	g_hsan_mach_addr.smp_resume_addr =
++		g_hsan_mach_addr.crg_base + offset;
++
++	/* 获取芯片软复位 基地址 */
++	if (of_property_read_u32(np, "reboot-offset", &offset) < 0) {
++		pr_err("failed to find reboot-offset property\n");
++		return;
++	}
++
++	/* 获取芯片软复位 index*/
++	if (of_property_read_u32(np, "reboot-base-index", &reboot_base_index) < 0) {
++		pr_err("failed to find reboot_base_index property\n");
++		return;
++	}
++
++	reboot_base_addr = (unsigned int)of_iomap(np, reboot_base_index);
++	if (!reboot_base_addr) {
++		pr_err("failed to map address\n");
++		return;
++	}
++	g_hsan_mach_addr.reboot_addr = reboot_base_addr + offset;
++}
++
++static void __init hi_get_smp_value(void)
++{
++	struct hsan_core_info *cinfo = g_hsan_mach_addr.core_info;
++	struct device_node *np = NULL;
++	unsigned int i;
++	int ret;
++
++	np = of_find_compatible_node(NULL, NULL, "hsan,crg");
++	if (!np) {
++		pr_err("find hsan crg fail\n");
++		goto err;
++	}
++
++	for (i = 0; i < CONFIG_NR_CPUS; i++) {
++		ret = of_property_read_u32_index(np, "core-info",
++			i * sizeof(struct hsan_core_info) / sizeof(unsigned int),
++			&cinfo[i].clkoff_bitfield);
++		if (ret != 0) {
++			pr_err("find core-info 0 fail\n");
++			goto err;
++		}
++
++		ret = of_property_read_u32_index(np, "core-info",
++			i * sizeof(struct hsan_core_info) / sizeof(unsigned int) + 1,
++			&cinfo[i].reset_bitfield);
++		if (ret != 0) {
++			pr_err("find core-info 1 fail\n");
++			goto err;
++		}
++	}
++
++	ret = of_property_read_u32(np, "softrst_val0", &g_hsan_mach_addr.softrst_val0);
++	if (ret != 0) {
++		pr_err("find core-info 2 fail\n");
++		goto err;
++	}
++
++	ret = of_property_read_u32(np, "softrst_val1", &g_hsan_mach_addr.softrst_val1);
++	if (ret != 0) {
++		pr_err("find core-info 3 fail\n");
++		goto err;
++	}
++
++	return;
++err:
++	pr_err("hsan smp failed to get param\n");
++	return;
++}
++
++static void __init hi_get_secondary_boot_addr(void)
++{
++	struct device_node *np = NULL;
++	unsigned int offset;
++
++	/* 获取sysctrl 基地址 */
++	np = of_find_compatible_node(NULL, NULL, "hsan,sysctrl");
++	if (!np) {
++		pr_err("failed to find hsan,sysctrl node\n");
++		return;
++	}
++	g_hsan_mach_addr.ctrl_base = (unsigned int)of_iomap(np, 0);
++	if (!g_hsan_mach_addr.ctrl_base) {
++		pr_err("failed to map address\n");
++		return;
++	}
++
++	/* 获取多核启动测试寄存器 基地址 */
++	if (of_property_read_u32(np, "smp-offset", &offset) < 0) {
++		pr_err("failed to find smp-offset property\n");
++		return;
++	}
++	g_hsan_mach_addr.secondary_boot_addr =
++		g_hsan_mach_addr.ctrl_base + offset;
++}
++
++static void __init hi_get_rstinfo_addr_value(void)
++{
++	struct device_node *np = NULL;
++	unsigned int addr;
++
++	/* rstinfo 基地址 */
++	np = of_find_compatible_node(NULL, NULL, "hsan,rstinfo");
++	if (!np) {
++		pr_err("failed to find hsan,rstinfo node\n");
++		return;
++	}
++
++	of_property_read_u32(np, "record_addr", &addr);
++	if (!addr) {
++		pr_err("failed to find record_addr property.\n");
++		g_hsan_mach_addr.record_addr = 0;
++		return;
++	}
++
++	g_hsan_mach_addr.record_addr = (uintptr_t)ioremap(addr, HI_REG_LEN);
++}
++
++#if defined(CONFIG_CACHE_L2X0) && defined(CONFIG_TEE)
++static void hi_l2c310_write_sec(unsigned long val, unsigned int reg)
++{
++	struct arm_smccc_res res;
++	
++	switch (reg) {
++	case L2X0_CTRL:
++		arm_smccc_smc(SIP_SMC_FAST_CALL_VAL(API_MONITOR_L2CACHE_SETCONTROL_INDEX),
++			 val, 0, 0, 0, 0, 0, 0, &res);
++		break;
++	case L2X0_AUX_CTRL:
++		arm_smccc_smc(SIP_SMC_FAST_CALL_VAL(API_MONITOR_L2CACHE_SETAUXILIARYCONTROL_INDEX),
++			 val, 0, 0, 0, 0, 0, 0, &res);
++		break;
++	case L310_POWER_CTRL:
++		arm_smccc_smc(SIP_SMC_FAST_CALL_VAL(API_MONITOR_L2CACHE_SETPOWERCONTROL_INDEX),
++			 val, 0, 0, 0, 0, 0, 0, &res);
++		break;
++	case L310_TAG_LATENCY_CTRL:
++		arm_smccc_smc(SIP_SMC_FAST_CALL_VAL(API_MONITOR_L2CACHE_SETTAGLATENCY_INDEX),
++				val, 0, 0, 0, 0, 0, 0, &res);
++		break;
++	case L310_DATA_LATENCY_CTRL:
++		arm_smccc_smc(SIP_SMC_FAST_CALL_VAL(API_MONITOR_L2CACHE_SETDATALATENCY_INDEX),
++				val, 0, 0, 0, 0, 0, 0, &res);
++		break;
++	default:
++		WARN_ONCE(1, "L2C310: unsupported reg 0x%x\n", reg);
++		break;
++	}
++	if (res.a0 != OPTEE_SMC_RETURN_OK)
++		WARN_ONCE(1, "L2C310: fail to write to reg 0x%x\n", reg);
++}
++#endif
++
++#if defined(CONFIG_CACHE_L2X0)
++#define SECURE 1
++#define NON_SECURE 0
++
++static void __init hi_parse_l2x0_info(void)
++{
++	struct device_node *np = NULL;
++	struct machine_desc *mdesc = (struct machine_desc *)machine_desc;
++	unsigned int l2c_aux_val = 0;
++	unsigned int l2c_aux_mask = 0;
++	np = of_find_compatible_node(NULL, NULL, "arm,pl310-cache");
++	if (np == NULL)
++		return;
++	if (of_property_read_u32(np, "l2c_aux_mask", &l2c_aux_mask))
++		return;
++	if (of_property_read_u32(np, "l2c_aux_val", &l2c_aux_val))
++		return;
++	mdesc->l2c_aux_mask = l2c_aux_mask;
++	mdesc->l2c_aux_val = l2c_aux_val;
++	pr_info("mdesc->l2c_aux_val %x mdesc->l2c_aux_mask %x\n",
++		mdesc->l2c_aux_val, mdesc->l2c_aux_mask);
++}
++
++static void __init hi_get_l2x0_write_sec(void)
++{
++	struct device_node *node = NULL;
++	struct machine_desc *mdesc = (struct machine_desc *)machine_desc;
++	unsigned int cpu_status = 0;
++	
++	node = of_find_node_by_path("/cpus");
++	if (node == NULL) {
++		pr_err("No CPU information found in DT\n");
++		return;
++	}
++	if (of_property_read_u32(node, "cpu-status", &cpu_status)) {
++		mdesc->l2c_write_sec = NULL; /* emei/luofu/others */
++		return;
++	}
++#if defined(CONFIG_TEE)
++	if (cpu_status == SECURE)
++		mdesc->l2c_write_sec = NULL; /* xiling_notee/tiangong1_notee */
++	else
++		mdesc->l2c_write_sec = hi_l2c310_write_sec; /* xiling_tee/tiangong1_tee */
++#endif
++}
++#endif /* CONFIG_CACHE_L2X0 */
++
++static int __init hi_arch_init_early(void)
++{
++	hi_get_smp_value();
++	hi_get_smp_addr();
++	hi_get_secondary_boot_addr();
++	hi_get_rstinfo_addr_value();
++	return 0;
++}
++
++static void hi_system_init_early(void)
++{
++#if defined(CONFIG_CACHE_L2X0)
++	hi_parse_l2x0_info();
++	hi_get_l2x0_write_sec();
++#endif
++}
++
++void hi_arch_restart(enum reboot_mode mode, const char *cmd)
++{
++	rstinfo_reg rstinfo_value;
++	
++	if (g_hsan_mach_addr.record_addr) {
++		rstinfo_value.val = readl_relaxed((uintptr_t *)g_hsan_mach_addr.record_addr);
++		if (system_state != SYSTEM_RESTART)
++			rstinfo_value.bits.soft_rst = HI_LINUX_RSTINFO_PANIC;
++		else
++			rstinfo_value.bits.soft_rst = HI_LINUX_RSTINFO_CMD;
++		rstinfo_value.bits.hard_dog_or_key_rst = CLEAR_BIT;
++		writel_relaxed(rstinfo_value.val, (uintptr_t *)g_hsan_mach_addr.record_addr);
++	}
++	pr_err("\nSystem Reboot(%s)", cmd);
++	
++	writel_relaxed(g_hsan_mach_addr.softrst_val0, (uintptr_t *)g_hsan_mach_addr.reboot_addr);
++	writel_relaxed(g_hsan_mach_addr.softrst_val1, (uintptr_t *)g_hsan_mach_addr.reboot_addr);
++}
++early_initcall(hi_arch_init_early);
++
++static const char *const hsan_dt_board_compat[] = {
++	"hsan-xiling",
++	"hsan-luofu",
++	"hsan-baiyun",
++	"hsan-emei",
++	"hsan,tiangong0",
++	"hsan-tiangong1",
++	"hsan,tiangong2",
++	NULL
++};
++
++DT_MACHINE_START(HSAN, "hsan")
++	.dt_compat   = hsan_dt_board_compat,
++	.restart     = hi_arch_restart,
++	.nr_irqs     = HI_IRQ_NUM,
++	.init_early  = hi_system_init_early,
++MACHINE_END
++
++static void __init hsan_set_cpu(unsigned int cpu, unsigned int enable)
++{
++	unsigned int value;
++	struct hsan_mach_addr *hsan_mach_addr = hi_get_mach_addr();
++	struct hsan_core_info *cinfo = g_hsan_mach_addr.core_info;
++
++	if (cpu >= CONFIG_NR_CPUS)
++		return;
++	
++	value = readl_relaxed((unsigned int *)hsan_mach_addr->smp_resume_addr);
++	if (enable == true) {
++		value &= ~BIT(cinfo[cpu].clkoff_bitfield);
++		value &= ~BIT(cinfo[cpu].reset_bitfield);
++	} else {
++		value |= BIT(cinfo[cpu].clkoff_bitfield);
++		value |= BIT(cinfo[cpu].reset_bitfield);
++	}
++
++	writel_relaxed(value, (unsigned int *)hsan_mach_addr->smp_resume_addr);
++}
++
++static void __init hsan_set_cpu_jump(int cpu, void *jump_addr)
++{
++	struct hsan_mach_addr *hsan_mach_addr = hi_get_mach_addr();
++
++	cpu = cpu_logical_map(cpu);
++	if (!cpu || !hsan_mach_addr->secondary_boot_addr)
++		return;
++
++	writel_relaxed(virt_to_phys(jump_addr), (unsigned int *)hsan_mach_addr->secondary_boot_addr);
++}
++
++static int hsan_boot_secondary(unsigned int cpu, struct task_struct *idle)
++{
++	hsan_set_cpu_jump(cpu, secondary_startup);
++	hsan_set_cpu(cpu, true);
++	arch_send_wakeup_ipi_mask(cpumask_of(cpu));
++	return 0;
++}
++
++#ifdef CONFIG_HOTPLUG_CPU
++static void hi_cpu_die(unsigned int cpu)
++{
++	v7_exit_coherency_flush(louis);
++	while (1)
++		cpu_do_idle();
++}
++static int hi_cpu_kill(unsigned int cpu)
++{
++	hsan_set_cpu(cpu, false);
++
++	return 1;
++}
++#endif
++
++static const struct smp_operations hsan_smp_ops __initconst = {
++	.smp_boot_secondary     = hsan_boot_secondary,
++#ifdef CONFIG_HOTPLUG_CPU
++	.cpu_die		= hi_cpu_die,
++	.cpu_kill		= hi_cpu_kill,
++#endif
++};
++
++CPU_METHOD_OF_DECLARE(hsan_smp, "hisilicon,hsan_smp", &hsan_smp_ops);
+diff -urN a/arch/arm/mach-hisi/Kconfig b/arch/arm/mach-hisi/Kconfig
+--- a/arch/arm/mach-hisi/Kconfig	2024-11-18 22:03:47.497457726 +0800
++++ b/arch/arm/mach-hisi/Kconfig	2024-11-18 22:08:21.238796364 +0800
+@@ -9,10 +9,175 @@
+ 	select POWER_RESET_HISI
+ 	select POWER_SUPPLY
+ 
++config HSAN
++	bool
++	default y
++
+ if ARCH_HISI
+ 
+ menu "Hisilicon platform type"
+ 
++config ARCH_XILING
++	bool "Hisilicon XILING family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARCH_SPARSEMEM_ENABLE
++	select HAVE_ARM_TWD
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select ARM_GLOBAL_TIMER
++	select USB_PHY
++	help
++	  Support for Hisilicon XILING SoC family
++
++config ARCH_TIANGONG0
++	bool "Hisilicon TIANGONG0 family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARM_GIC_V3
++	select ARCH_SPARSEMEM_ENABLE
++	select GENERIC_PINCONF
++	select PINMUX
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select USB_PHY
++	select PM_OPP
++	help
++	  Support for Hisilicon TIANGONG0 SoC family
++
++
++config ARCH_TIANGONG1
++	bool "Hisilicon TIANGONG1 family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARCH_SPARSEMEM_ENABLE
++	select HAVE_ARM_TWD
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select ARM_GLOBAL_TIMER
++	select DW_APB_TIMER_OF
++	help
++	  Support for Hisilicon TIANGONG1 SoC family
++
++config ARCH_TIANGONG2
++	bool "Hisilicon TIANGONG2 family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARM_GIC_V3
++	select ARCH_SPARSEMEM_ENABLE
++	select GENERIC_PINCONF
++	select PINMUX
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select PM_OPP
++	help
++	  Support for Hisilicon TIANGONG2 SoC family
++
++config ARCH_TIANHE
++	bool "Hisilicon TIANHE family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARM_GIC_V3
++	select ARCH_SPARSEMEM_ENABLE
++	select GENERIC_PINCONF
++	select PINMUX
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select PM_OPP
++	help
++	  Support for Hisilicon TIANHE SoC family
++
++config ARCH_EMEI
++	bool "Hisilicon EMEI family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARCH_SPARSEMEM_ENABLE
++	select HAVE_ARM_TWD
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select ARM_GLOBAL_TIMER
++	help
++	  Support for Hisilicon EMEI SoC family
++
++config ARCH_LUOFU
++	bool "Hisilicon LUOFU family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARCH_SPARSEMEM_ENABLE
++	select HAVE_ARM_TWD
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select ARM_GLOBAL_TIMER
++
++	help
++	  Support for Hisilicon LUOFU SoC family
++
++config ARCH_BAIYUN
++	bool "Hisilicon BAIYUN family"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARCH_SPARSEMEM_ENABLE
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select USB_PHY
++	help
++	  Support for Hisilicon BAIYUN SoC family
++
++config ARCH_BAIYUNV500
++	bool "Hisilicon BAIYUNv500"
++	depends on ARCH_BAIYUN
++	help
++	  Support for Hisilicon BAIYUNv500 Soc
++
++config ARCH_HSAN_UNIFY
++	bool "Hisilicon HSAN kernel unify"
++	depends on ARCH_MULTI_V7
++	select HSAN
++	select ARM_GIC
++	select ARM_GIC_V3
++	select ARCH_SPARSEMEM_ENABLE
++	select ARCH_HAS_HOLES_MEMORYMODEL
++	select HAVE_ARM_TWD
++	select GENERIC_PINCONF
++	select PINMUX
++	select PM_OPP
++	select ARM_GLOBAL_TIMER
++	select USB_PHY
++	select DW_APB_TIMER_OF
++	help
++	  Support for Hisilicon HSAN unified kernel
++
++config CHIP_REG_BASE_UART_EDB
++	hex
++	default "0x1010F000" if ARCH_XILING
++	default "0x10119000" if ARCH_TIANGONG0
++	default "0x10119000" if ARCH_TIANGONG1
++	default "0x10119000" if ARCH_TIANGONG2
++	default "0x1010F000" if ARCH_LUOFU
++	default "0x10107000" if ARCH_BAIYUN
++	default "0x1010F000" if ARCH_EMEI
++	default "0x11932000" if ARCH_TIANHE
++	depends on !ARCH_HSAN_UNIFY
++	help
++	  Support for Hisilicon HSAN SoC family in uncompress debug
++
++config CHIP_LSWMC
++	bool
++
+ config ARCH_HI3xxx
+ 	bool "Hisilicon Hi36xx family"
+ 	depends on ARCH_MULTI_V7
+diff -urN a/arch/arm/mach-hisi/Makefile b/arch/arm/mach-hisi/Makefile
+--- a/arch/arm/mach-hisi/Makefile	2024-11-18 22:03:47.497457726 +0800
++++ b/arch/arm/mach-hisi/Makefile	2024-11-18 22:08:21.242796442 +0800
+@@ -8,3 +8,7 @@
+ obj-y	+= hisilicon.o
+ obj-$(CONFIG_MCPM)		+= platmcpm.o
+ obj-$(CONFIG_SMP)		+= platsmp.o hotplug.o
++
++ifdef CONFIG_HSAN
++obj-$(CONFIG_SMP)		+= hi_smp.o
++endif
+\ No newline at end of file
+diff -urN a/arch/arm/mm/proc-v7-2level.S b/arch/arm/mm/proc-v7-2level.S
+--- a/arch/arm/mm/proc-v7-2level.S	2024-11-18 22:03:48.089469289 +0800
++++ b/arch/arm/mm/proc-v7-2level.S	2024-11-18 22:08:21.242796442 +0800
+@@ -10,7 +10,13 @@
+ #define TTB_RGN_OC_WBWA	(1 << 3)
+ #define TTB_RGN_OC_WT	(2 << 3)
+ #define TTB_RGN_OC_WB	(3 << 3)
++/* TLB属性置为outer shareable，与MMU表内存所在地址内存属性保持一致 */
++/* CONFIG_HSAN */
++#ifdef CONFIG_ARCH_BAIYUN
++#define TTB_NOS		(0 << 5)
++#else
+ #define TTB_NOS		(1 << 5)
++#endif
+ #define TTB_IRGN_NC	((0 << 0) | (0 << 6))
+ #define TTB_IRGN_WBWA	((0 << 0) | (1 << 6))
+ #define TTB_IRGN_WT	((1 << 0) | (0 << 6))
+@@ -134,9 +140,16 @@
+ 	 *   NS1 = PRRR[19] = 1		- normal shareable property
+ 	 *   NOS = PRRR[24+n] = 1	- not outer shareable
+ 	 */
++/* 配置为outer shareable */
++/* CONFIG_HSAN */
++#ifdef CONFIG_ARCH_BAIYUN
++.equ	PRRR,	0x7f0a81a8
++#else
+ .equ	PRRR,	0xff0a81a8
++#endif
+ .equ	NMRR,	0x40e040e0
+ 
++
+ 	/*
+ 	 * Macro for setting up the TTBRx and TTBCR registers.
+ 	 * - \ttb0 and \ttb1 updated with the corresponding flags.

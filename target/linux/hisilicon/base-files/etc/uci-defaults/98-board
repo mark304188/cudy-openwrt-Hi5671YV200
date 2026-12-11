@@ -1,0 +1,22 @@
+#!/bin/sh
+
+. /lib/functions/uci-defaults.sh
+. /lib/hsan.sh
+. /lib/functions/bdinfo.sh
+
+board=$(hsan_oem_board_name)
+model=$(get_bdinfo_model)
+
+case "$board" in
+R116 | R147 | R131 | R156)
+	ucidef_set_system_board "$board" "$model" "3" "router"
+	;;
+R118 | R148)
+	ucidef_set_system_board "$board" "$model" "4" "router"
+	;;
+R130)
+	ucidef_set_system_board "$board" "$model" "4" "re"
+	;;
+esac
+
+uci commit system

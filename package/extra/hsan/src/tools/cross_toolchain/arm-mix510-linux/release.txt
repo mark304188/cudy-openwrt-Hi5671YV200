@@ -1,0 +1,31 @@
+CS71.2.10.5.B002(2025-2-5)
+    1. 同步glibc社区修改，包括:
+       a. [Backport]pthreads NPTL: backport bugfix patches
+       b. [Backport]glibc:elf: Keep using minimal malloc after early DTV resize (bug 32412)
+       c. 修复CVE-2025-0395漏洞
+       d. [Huawei]aarch64 add 2m align
+       e. [Backport]glibc:backport bugfix patches
+       f. [Huawei] glibc: send ipv6 dns request when single_request is true
+       g. [Backport]glibc:elf: Move __rtld_malloc_init_stubs call into _dl_start_final
+       h. [Backport]glibc:elf: avoid jumping over a needed declaration
+       i. [Backport]backport bugfix patches
+       j. [Backport]glibc:elf: execve statically linked programs instead of crashing
+       k. [Huawei]offtime: add align to fix gmtime performance problem
+       l. [Backport] glibc: sync some patches from upstream
+       m. [Backport] glibc: resolv:Do not wait for no-existing second DNS response after error
+       n. [Huawei]tcp: Feature-Add-TCP_SOCK_RETRANS_POLICY_CUSTOM
+
+CS71.2.10.5.B001(2025-2-26)
+    1. 修复musl漏洞：CVE-2025-26519。
+    2. 修复binutils漏洞：CVE-2025-0840、CVE-2024-53589。
+    3. musl 32bit定制版本默认硬件编译选项“-mcpu=cortex-a7、-mfloat-abi=softfp改为-march=armv5t、-mfloat-abi=soft”。
+    4. musl closefrom API声明由“int closefrom(int lowfd)”改为“void closefrom(int lowfd)”。
+    5. musl 删除error_at_line函数。
+
+CS71.2.10.4.B002(2025-2-26)
+    1. CodeSize 版本C++编译器支持链接选项-Wl,-Bsymbolic：同名符号优先使用本so,减少got表调转。
+    2. 支持并行线程编译库libgomp.so。
+
+CS71.2.10.4.B001(2024-12-20)
+    1. isl版本从0.25升级到0.26。
+    2. 将链接时报错修改为告警，新增binutils的sysroot配置选项。

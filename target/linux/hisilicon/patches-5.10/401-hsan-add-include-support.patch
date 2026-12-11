@@ -1,0 +1,14 @@
+diff -urN linux-5.10.201/include/linux/skbuff.h test/include/linux/skbuff.h
+--- linux-5.10.201/include/linux/skbuff.h	2025-04-22 11:37:27.412952566 +0800
++++ test/include/linux/skbuff.h	2025-04-22 11:46:04.398774103 +0800
+@@ -660,7 +660,9 @@
+ 	struct nf_conntrack *nfct_ppp;
+ 	struct nf_conntrack *nfct_tnl;
+ 	struct hi_tnl_rule tnl_rule;
+-	unsigned int br_acc_flag;
++	unsigned int br_acc_flag : 1;
++	unsigned int acc_type : 1;
++	unsigned int res0 : 30;
+ 	struct hi_ingress_info igr_info;
+ };
+ #endif

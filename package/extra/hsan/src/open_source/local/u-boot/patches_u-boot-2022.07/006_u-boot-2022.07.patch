@@ -1,0 +1,33 @@
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c tmp/drivers/mtd/nand/raw/nand_ids.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c	2024-07-24 11:45:40.063800622 +0800
++++ tmp/drivers/mtd/nand/raw/nand_ids.c	2024-07-24 11:45:40.055800559 +0800
+@@ -426,6 +426,29 @@
+ 		.hi_status_feature_reg = 0x0,
+ 		{0}
+ 	},
++	{"XT26G00CWSIGA",
++		{ .id = { 0x0B, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
++			.pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++			.options = 0, .id_len = 2, .oobsize = 128, NAND_ECC_INFO(8, SZ_1K),
++			.nand_flash_type = HI_SPI_NAND_E,
++			.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++			.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++			.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x1,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
+ 	{"GD5F2GM7UExxG",
+ 		{ .id = { 0xC8, 0x92, 0xC8, 0x92, 0xFF, 0xFF, 0xFF, 0xFF } },
+ 		.pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,

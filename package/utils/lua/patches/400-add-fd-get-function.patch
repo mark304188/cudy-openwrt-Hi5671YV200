@@ -1,0 +1,35 @@
+diff --git a/src/liolib.c b/src/liolib.c
+index 75960a9..66edf47 100644
+--- a/src/liolib.c
++++ b/src/liolib.c
+@@ -531,6 +531,22 @@ static int f_flush (lua_State *L) {
+   return pushresult(L, fflush(tofile(L)) == 0, NULL);
+ }
+ 
++static int f_fd (lua_State *L) {
++  FILE **f = tofilep(L);
++  if (*f == NULL){
++  	lua_pushnil(L);
++  }
++  else {
++    int fd = fileno(*f);
++    if (fd == -1) {
++      lua_pushnil(L);
++    }
++    else {
++      lua_pushinteger(L, fd);
++    }
++  }
++  return 1;
++}
+ 
+ static const luaL_Reg iolib[] = {
+   {"close", io_close},
+@@ -558,6 +574,7 @@ static const luaL_Reg flib[] = {
+   {"write", f_write},
+   {"__gc", io_gc},
+   {"__tostring", io_tostring},
++  {"fd", f_fd},
+   {NULL, NULL}
+ };
+ 

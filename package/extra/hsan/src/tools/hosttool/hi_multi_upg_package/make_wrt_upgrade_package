@@ -1,0 +1,75 @@
+#! /bin/sh
+
+HI_CHIP_NAME=$1
+HI_PRODUCT_CLASS=$2
+HI_BUILD_TYPE=$3
+HI_CUR_DIR=$4
+SOFTWARE_VERSION=$5
+
+HI_ROOT_DIR=${HI_CUR_DIR}
+HI_TMP_TOOL_DIR=${HI_ROOT_DIR}/tmp/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/tools
+HI_OUTPUT_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/images
+HI_UPG_IMG_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/images/upgrade_pkg
+
+# openwrt 升级包打尾文件
+metadata_version="1.1"
+compat_version="1.0"
+hi_product=$(echo "$HI_PRODUCT_CLASS" | awk -F'wrt_' '{print $2}')
+supported_devices=("$hi_product")
+dist="OpenWrt"
+
+target="hisilicon/$HI_CHIP_NAME"
+BOARD="$hi_product"
+
+VENDOR_ID="1.0"
+PKG_NAME="openwrt-hisilicon-$HI_CHIP_NAME-$BOARD-sysupgrade"
+# 使用printf生成JSON
+cat <<EOF > sysupgrade.meta
+{
+  "metadata_version": "$metadata_version",
+  "compat_version": "$compat_version",
+  "supported_devices": $(printf '["%s"]' "${supported_devices[@]}"),
+  "version": {
+    "dist": "$dist",
+    "version": "$SOFTWARE_VERSION",
+    "target": "$target",
+    "board": "$BOARD"
+  }
+}
+EOF
+OPENWRT_FWTOOL=${HI_ROOT_DIR}/tmp/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}/open_source/local/openwrt/openwrt/staging_dir/host/bin/fwtool
+MULTI_PKGER_TOOLS=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/hi_multiupg_ini
+CONFIG_INI_FILE="-t 30001 v1.0 ${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/config_${HI_CHIP_NAME}.ini"
+
+echo "---------------package_upgrade_file------------version:$SOFTWARE_VERSION------------"
+
+if [ ! -d "$HI_UPG_IMG_DIR" ];then
+mkdir $HI_UPG_IMG_DIR
+fi
+
+SIGNATURE_KEY_PEM=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/privatekey.pem
+
+CONFIG_KERNEL_PARAM="-t 20002 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/kernel.images"
+
+CONFIG_ROOTFS_PARAM="-t 20003 ${SOFTWARE_VERSION} ${HI_OUTPUT_DIR}/rootfs.ro.img"
+
+
+PKGER_TOOLS=${HI_TMP_TOOL_DIR}/hosttool/hi_multi_upg_package/hi_pkger
+
+# 升级文件 uboot+kernel+rootfs
+UPGRADE_FILE_PKG="${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM}"
+
+# 签名升级文件 V1.1.0.AA.BB1.bin
+${PKGER_TOOLS} -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${SOFTWARE_VERSION} \
+        -s -k ${SIGNATURE_KEY_PEM} ${UPGRADE_FILE_PKG} -o ${HI_UPG_IMG_DIR}/${PKG_NAME}.bin -a
+
+
+# 组播升级升级文件 xxx_multi_upg.bin + xxx_multi_upg.ini
+${PKGER_TOOLS} -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${SOFTWARE_VERSION} \
+       ${CONFIG_INI_FILE} ${UPGRADE_FILE_PKG} -o ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.bin -a
+${MULTI_PKGER_TOOLS} ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.bin ${HI_UPG_IMG_DIR}/${HI_CHIP_NAME}_multi_upg.ini
+
+echo "---------------package_upgrade_file succ------------------------"
+
+${OPENWRT_FWTOOL} -I sysupgrade.meta ${HI_UPG_IMG_DIR}/${PKG_NAME}.bin 
+rm sysupgrade.meta

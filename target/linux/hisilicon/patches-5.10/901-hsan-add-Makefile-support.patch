@@ -1,0 +1,32 @@
+--- a/Makefile	2024-11-18 22:03:43.053370918 +0800
++++ b/Makefile	2024-11-18 22:18:20.582451071 +0800
+@@ -431,6 +431,18 @@
+ KBUILD_HOSTLDFLAGS  := $(HOST_LFS_LDFLAGS) $(HOSTLDFLAGS)
+ KBUILD_HOSTLDLIBS   := $(HOST_LFS_LIBS) $(HOSTLDLIBS)
+ 
++# CONFIG_HSAN
++# make ARCH=arm menuconfig without $(CROSS_COMPILE)
++ifeq ($(CROSS_COMPILE),)
++# Check if .vmlinux.cmd file exists
++ifneq ("$(wildcard .vmlinux.cmd)","")
++	# Get CROSS_COMPILE string from .vmlinux.cmd file
++	CROSS_COMPILE_TMP=$(shell sed -n 's/^[^"]*"\([^"]*\)".*/\1/p' .vmlinux.cmd | sed 's/-ld/-/')
++	CROSS_COMPILE=$(readlink -f $(CROSS_COMPILE_TMP))
++endif
++endif
++# CONFIG_HSAN
++
+ # Make variables (CC, etc...)
+ CPP		= $(CC) -E
+ ifneq ($(LLVM),)
+@@ -998,8 +1010,8 @@
+ KBUILD_AFLAGS   += $(KAFLAGS)
+ KBUILD_CFLAGS   += $(KCFLAGS)
+ 
+-KBUILD_LDFLAGS_MODULE += --build-id=sha1
+-LDFLAGS_vmlinux += --build-id=sha1
++KBUILD_LDFLAGS_MODULE += --build-id=none
++LDFLAGS_vmlinux += --build-id=none
+ 
+ KBUILD_LDFLAGS	+= -z noexecstack
+ KBUILD_LDFLAGS	+= $(call ld-option,--no-warn-rwx-segments)

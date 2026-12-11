@@ -1,0 +1,20 @@
+. /lib/functions/uci-defaults.sh
+board_config_update
+board=$(board_name)
+case "$board" in
+    "ax3000"|"ax3000_lite")
+        _ucidef_set_led_trigger "power" "power" "led_power" "default-on"
+        ucidef_set_led_netdev "wlan" "wlan" "led_wifi1" "vap0" "link"
+        ucidef_set_led_netdev "2_4G" "2_4G" "led_wifi2" "vap0" "tx rx"
+        ucidef_set_led_netdev "5G" "5G" "led_wifi3" "vap8" "tx rx"
+        ;;
+    "hgu")
+        _ucidef_set_led_trigger "power" "power" "led_power" "default-on"
+        ucidef_set_led_netdev "wlan" "wlan" "led_wifi1" "vap0" "link"
+        _ucidef_set_led_trigger "pon" "pon" "led_pon" "none"
+        _ucidef_set_led_trigger "los" "los" "led_los" "none"
+        ;;
+esac
+board_config_flush
+
+exit 0

@@ -1,0 +1,12 @@
+diff -urN a/src/igmp.c b/src/igmp.c
+--- a/src/igmp.c	2024-12-27 11:19:10.696820161 +0800
++++ b/src/igmp.c	2024-12-27 11:18:37.272575949 +0800
+@@ -152,7 +152,7 @@
+ 			igmp->type == IGMP_HOST_LEAVE_MESSAGE ||
+ 			igmp->type == IGMP_HOST_MEMBERSHIP_REPORT) {
+ 
+-		if (len != sizeof(*igmp) || !igmp_is_valid_group(igmp->group))
++		if (!igmp_is_valid_group(igmp->group))
+ 			return;
+ 
+ 		groups_update_state(&q->groups, &group, NULL, 0,

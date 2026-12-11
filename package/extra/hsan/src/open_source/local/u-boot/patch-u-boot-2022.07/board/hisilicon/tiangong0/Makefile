@@ -1,0 +1,2 @@
+#CC
+obj- += dummy.o

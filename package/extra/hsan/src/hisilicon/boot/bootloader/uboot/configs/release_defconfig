@@ -1,0 +1,19 @@
+CONFIG_LOGLEVEL=4
+CONFIG_SYS_CONSOLE_INFO_QUIET=y
+CONFIG_BOOTDELAY=0
+# CONFIG_CMD_RUN is not set
+# CONFIG_CMD_MEMORY is not set
+# CONFIG_CMD_RANDOM is not set
+# CONFIG_CMD_BDI is not set
+# CONFIG_CMD_BOOTD is not set
+# CONFIG_CMD_BOOTFLOW is not set
+# CONFIG_CMD_GO is not set
+# CONFIG_CMD_EXPORTENV is not set
+# CONFIG_CMD_CRC32 is not set
+# CONFIG_CMD_GPIO is not set
+# CONFIG_CMD_BOOTP is not set
+# CONFIG_CMD_MII is not set
+# CONFIG_CMD_MDIO is not set
+# CONFIG_CMD_PING is not set
+# CONFIG_CMD_TFTPBOOT is not set
+# CONFIG_CMD_BOOTMENU is not set

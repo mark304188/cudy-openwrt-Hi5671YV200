@@ -1,0 +1,19 @@
+diff -urN linux-5.10.201/net/core/skbuff.c test3/net/core/skbuff.c
+--- linux-5.10.201/net/core/skbuff.c	2025-04-22 21:35:07.440640847 +0800
++++ test3/net/core/skbuff.c	2025-04-22 22:04:35.619879067 +0800
+@@ -101,14 +101,7 @@
+ 
+ 	nf_conntrack_get(old->hi_ext_skbuff.nfct_ppp);
+ 	nf_conntrack_get(old->hi_ext_skbuff.nfct_tnl);
+-	new->hi_ext_skbuff.nfct_tnl = old->hi_ext_skbuff.nfct_tnl;
+-	new->hi_ext_skbuff.nfct_ppp = old->hi_ext_skbuff.nfct_ppp;
+-	new->hi_ext_skbuff.br_acc_flag = old->hi_ext_skbuff.br_acc_flag;
+-	new->hi_ext_skbuff.qos = old->hi_ext_skbuff.qos;
+-	new->hi_ext_skbuff.tnl_rule = old->hi_ext_skbuff.tnl_rule;
+-	new->hi_ext_skbuff.igr_info = old->hi_ext_skbuff.igr_info;
+-	memcpy(new->hi_ext_skbuff.hi_cb, old->hi_ext_skbuff.hi_cb,
+-		sizeof(old->hi_ext_skbuff.hi_cb));
++	new->hi_ext_skbuff = old->hi_ext_skbuff;
+ 	new->customize_allocator = old->customize_allocator;
+ }
+ EXPORT_SYMBOL(hi_skb_priv_extend_copy);

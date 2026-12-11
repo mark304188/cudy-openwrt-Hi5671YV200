@@ -1,0 +1,110 @@
+/*
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2021-2021. All rights reserved.
+ * Description: header files
+ * Author: hsan
+ * Create: 2021-07-02
+ * History: 2021-07-02 hsan code restyle
+ */
+
+#ifndef HI_UBOOT_CONFIG_H
+#define HI_UBOOT_CONFIG_H
+
+#include <linux/sizes.h>
+
+
+#define EXPORT_SYMBOL(...)
+
+#define CONFIG_REMAKE_ELF
+
+
+#define CONFIG_MACH_TYPE           2769
+
+#define PHYS_SDRAM_1               0x80000000
+#define PHYS_SDRAM_1_SIZE          (CONFIG_DDR_SIZE - CONFIG_DDR_RESV_SIZE)
+
+#define HI_CFG_MEM_SIZE_IRQSTACK   SZ_16K
+
+#define CONFIG_SYS_SDRAM_BASE      PHYS_SDRAM_1
+#define CONFIG_SYS_INIT_SP_ADDR    (PHYS_SDRAM_1 + SZ_64M) /* sp addr growing down */
+
+#define CONFIG_SYS_BOOTM_LEN	0xC00000
+
+#define CONFIG_SYS_MAX_NAND_DEVICE 1
+#define CONFIG_SYS_NAND_BASE       0x1c000000 /* FMC MEM */
+#define CONFIG_SYS_FLASH_BASE      CONFIG_SYS_NAND_BASE
+#define CONFIG_SYS_NAND_SELECT_DEVICE
+
+#define CONFIG_SYS_HZ_CLOCK        250000000 /* 250MHz */
+
+#define COUNTER_FREQUENCY          CONFIG_SYS_HZ_CLOCK
+
+#define CONFIG_REVISION_TAG
+
+#define LINUX_SMP_MAX_SIZE       0x1000
+
+#define CONFIG_ENV_RANGE 0x40000 /* Consistent with the env partition in the partition table */
+
+#define CONFIG_UPDATE_ESBC_ETH "tftpboot 0x83200000 hi_esbc.bin;" "mtd erase esbc;" \
+		"mtd write esbc 0x83200000 0x0 ${filesize}"
+
+#define CONFIG_UPDATE_UBOOT_ETH "tftpboot 0x83200000 hi_uboot.bin;" \
+		"mtd erase uboota;" "mtd write uboota 0x83200000 0x0 ${filesize};" \
+		"mtd erase ubootb;" "mtd write ubootb 0x83200000 0x0 ${filesize}"
+
+#define CONFIG_UPDATE_FIP_ETH "tftpboot 0x83200000 kernel.images;" \
+		"mtd erase kernela;" "mtd write kernela 0x83200000 0x0 ${filesize};" \
+		"mtd erase kernelb;" "mtd write kernelb 0x83200000 0x0 ${filesize}" \
+
+#define CONFIG_UPDATE_ROOTFS_ETH "tftpboot 0x83200000 rootfs.rw.img;" \
+		"mtd erase rootfsa;" "mtd write rootfsa 0x83200000 0x0 ${filesize};" \
+		"mtd erase rootfsb;" "mtd write rootfsb 0x83200000 0x0 ${filesize}"
+
+#define CONFIG_UPDATE_SQUASHFS_ETH "tftpboot 0x83200000 rootfs.ro.img;" \
+		"mtd erase rootfsa;" "mtd write rootfsa 0x83200000 0x0 ${filesize};" \
+		"mtd erase rootfsb;" "mtd write rootfsb 0x83200000 0x0 ${filesize}"
+
+#define CONFIG_REBOOT_UBOOT "reset"
+#define CONFIG_SYS_VENDORID "hsan"
+#define CONFIG_EXTRA_ENV_SETTINGS \
+	"bootmenu_0=update rootfs.rw=" \
+		"run rootfsupdate_eth\0" \
+	"bootmenu_1=update rootfs.ro=" \
+		"run squashfsupdate_eth\0" \
+	"bootmenu_2=update kernel.images=" \
+		"run fipupdate_eth\0" \
+	"bootmenu_3=update uboot=" \
+		"run ubootupdate_eth\0" \
+	"bootmenu_4=update esbc=" \
+		"run esbcupdate_eth\0" \
+	"bootmenu_5=reboot uboot=" \
+		"run rebootuboot\0" \
+		""
+
+#define CONFIG_BOOTCOMMAND "mtd read kernel${bootflag} ${loadaddr};" \
+		"bootfip ${loadaddr}"
+
+#define UBOOT_SEL_REG                       0x10100c0c
+#define UBOOTA_FLAG                         0x0
+#define UBOOTB_FLAG                         0x1
+
+#define CONFIG_GATEWAYIP    192.168.1.88
+#define CONFIG_NETMASK      255.255.255.0       /* talk on MY local net */
+#define CONFIG_IPADDR       192.168.1.1        /* static IP I currently own */
+#define CONFIG_SERVERIP     192.168.1.88
+#define CONFIG_ETHADDR      00:0a:0b:0c:0d:0e
+#define CONFIG_BOOTFILE     "kernel"            /* file to load */
+#define CONFIG_BAUDRATE     115200
+
+#define PHY_ANEG_TIMEOUT 8000
+
+#define CONFIG_SYS_NS16550_CLK      100000000
+
+#define CONFIG_SYS_MEMTEST_START CONFIG_SYS_SDRAM_BASE
+#define CONFIG_SYS_MEMTEST_END (CONFIG_SYS_MEMTEST_START + SZ_64M)
+
+#define CONFIG_SYS_L2_PL310
+#define CONFIG_SYS_PL310_BASE 0x7f000000
+
+#define HI_DDR_TRAINING_BASE 0x1017c008
+
+#endif /* HI_UBOOT_CONFIG_H */

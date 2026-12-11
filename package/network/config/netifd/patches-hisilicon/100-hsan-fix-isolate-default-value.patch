@@ -1,0 +1,46 @@
+diff -urN a/scripts/netifd-wireless.sh b/scripts/netifd-wireless.sh
+--- a/scripts/netifd-wireless.sh	2025-02-24 11:42:31.758816818 +0800
++++ b/scripts/netifd-wireless.sh	2025-02-24 11:43:28.051303828 +0800
+@@ -315,7 +315,7 @@
+ 	json_get_vars isolate proxy_arp
+ 
+ 	[ ${isolate:-0} -gt 0 -o -z "$network_bridge" ] && return
+-	[ ${multicast_to_unicast:-1} -gt 0 -o ${proxy_arp:-0} -gt 0 ] && json_add_boolean isolate 1
++	[ ${proxy_arp:-0} -gt 0 ] && json_add_boolean isolate 1
+ }
+ 
+ for_each_interface() {
+diff -urN a/system-linux.c b/system-linux.c
+--- a/system-linux.c	2025-02-24 11:42:31.754816783 +0800
++++ b/system-linux.c	2025-02-24 11:47:53.393498670 +0800
+@@ -470,11 +470,6 @@
+ 	system_set_dev_sysfs("brport/multicast_fast_leave", dev->ifname, val);
+ }
+ 
+-static void system_bridge_set_hairpin_mode(struct device *dev, const char *val)
+-{
+-	system_set_dev_sysfs("brport/hairpin_mode", dev->ifname, val);
+-}
+-
+ static void system_bridge_set_proxyarp_wifi(struct device *dev, const char *val)
+ {
+ 	system_set_dev_sysfs("brport/proxyarp_wifi", dev->ifname, val);
+@@ -845,18 +840,12 @@
+ system_bridge_set_wireless(struct device *bridge, struct device *dev)
+ {
+ 	bool mcast_to_ucast = dev->wireless_ap;
+-	bool hairpin;
+ 
+ 	if (bridge->settings.flags & DEV_OPT_MULTICAST_TO_UNICAST &&
+ 	    !bridge->settings.multicast_to_unicast)
+ 		mcast_to_ucast = false;
+ 
+-	hairpin = mcast_to_ucast || dev->wireless_proxyarp;
+-	if (dev->wireless_isolate)
+-		hairpin = false;
+-
+ 	system_bridge_set_multicast_to_unicast(dev, mcast_to_ucast ? "1" : "0");
+-	system_bridge_set_hairpin_mode(dev, hairpin ? "1" : "0");
+ 	system_bridge_set_proxyarp_wifi(dev, dev->wireless_proxyarp ? "1" : "0");
+ }
+ 

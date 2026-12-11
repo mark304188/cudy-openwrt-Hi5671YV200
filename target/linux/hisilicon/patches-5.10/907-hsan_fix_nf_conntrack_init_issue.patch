@@ -1,0 +1,40 @@
+diff -urN a/net/netfilter/nf_conntrack_core.c b/net/netfilter/nf_conntrack_core.c
+--- a/net/netfilter/nf_conntrack_core.c	2025-01-20 14:35:03.589186378 +0800
++++ b/net/netfilter/nf_conntrack_core.c	2025-01-20 15:00:47.009244508 +0800
+@@ -2598,6 +2598,28 @@
+ 		spin_lock_init(&nf_conntrack_locks[i]);
+ 
+ 	if (!nf_conntrack_htable_size) {
++#ifdef CONFIG_HSAN
++		/* Idea from tcp.c: use 1/16384 of memory.
++		 * On i386: 32MB machine has 512 buckets.
++		 * >= 1GB machines have 16384 buckets.
++		 * >= 4GB machines have 65536 buckets.
++		 */
++		nf_conntrack_htable_size
++			= (((nr_pages << PAGE_SHIFT) / 16384)
++			   / sizeof(struct hlist_head));
++		if (nr_pages > (4 * (1024 * 1024 * 1024 / PAGE_SIZE)))
++			nf_conntrack_htable_size = 65536;
++		else if (nr_pages > (1024 * 1024 * 1024 / PAGE_SIZE))
++			nf_conntrack_htable_size = 16384;
++		if (nf_conntrack_htable_size < 32)
++			nf_conntrack_htable_size = 32;
++
++		/* Use a max. factor of four by default to get the same max as
++		 * with the old struct list_heads. When a table size is given
++		 * we use the old value of 8 to avoid reducing the max.
++		 * entries. */
++		max_factor = 4;
++#else
+ 		nf_conntrack_htable_size
+ 			= (((nr_pages << PAGE_SHIFT) / 2048)
+ 			   / sizeof(struct hlist_head));
+@@ -2616,6 +2638,7 @@
+ 		 * avoid implicit reduction of the max entries setting.
+ 		 */
+ 		max_factor = 1;
++#endif
+ 	}
+ 
+ 	nf_conntrack_hash = nf_ct_alloc_hashtable(&nf_conntrack_htable_size, 1);

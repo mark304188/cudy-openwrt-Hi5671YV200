@@ -1,0 +1,16 @@
+diff -urN a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
+--- a/drivers/net/ppp/ppp_generic.c	2025-10-29 13:12:20.181114547 +0800
++++ b/drivers/net/ppp/ppp_generic.c	2025-10-29 13:13:41.322487370 +0800
+@@ -1347,8 +1347,10 @@
+ 	put_unaligned_be16(proto, pp);
+ 
+ #if (defined CONFIG_HSAN)
+-	nf_conntrack_get(skb_nfct(skb));
+-	skb->hi_ext_skbuff.nfct_ppp = skb_nfct(skb);
++	if (skb->hi_ext_skbuff.nfct_ppp != NULL) {
++		nf_conntrack_get(skb_nfct(skb));
++		skb->hi_ext_skbuff.nfct_ppp = skb_nfct(skb);
++	}
+ #endif
+ 
+ 	skb_scrub_packet(skb, !net_eq(ppp->ppp_net, dev_net(dev)));

@@ -1,0 +1,11 @@
+[settings]
+functionname=hi_cm_commit;  
+attributenum=1;
+attributeflag =0;
+
+[parameter]
+attribute=alias<path> type<string> range<0, 128> default<0>
+
+[help]
+
+

@@ -1,0 +1,27 @@
+{
+	"luci-app-arp-security": {
+		"description": "Grant access to luci-app-arp-security",
+		"read": {
+			"file": {
+				"/sbin/ip -4 neigh show": [ "exec" ],
+				"/sbin/getArpIpList.sh": [ "exec" ],
+				"/sbin/setArpRules.sh": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "arplist" ]
+		},
+		"write": {
+			"file": {
+				"/sbin/ip -4 neigh show": [ "exec" ],
+				"/sbin/getArpIpList.sh": [ "exec" ],
+				"/sbin/setArpRules.sh": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "arplist" ]
+		}
+	}
+}

@@ -1,0 +1,12 @@
+diff -Naur u-boot-2022.07/common/board_r.c tmp/common/board_r.c
+--- u-boot-2022.07/common/board_r.c	2024-08-14 17:28:00.653558244 +0800
++++ tmp/common/board_r.c	2024-08-14 17:28:00.622558036 +0800
+@@ -509,7 +509,7 @@
+ {
+ #if defined(CONFIG_HSAN)
+ 	if (CONFIG_BOOTDELAY == 0)
+-		return;
++		return 0;
+ #endif
+ 	puts("Net:   ");
+ 	eth_initialize();

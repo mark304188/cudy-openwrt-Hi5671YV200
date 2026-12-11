@@ -1,0 +1,105 @@
+diff -urN a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c	2024-11-18 22:04:18.018053744 +0800
++++ b/kernel/sched/core.c	2024-11-18 22:18:20.578450992 +0800
+@@ -5588,6 +5588,15 @@
+ }
+ EXPORT_SYMBOL_GPL(sched_set_fifo_low);
+ 
++#ifdef CONFIG_HSAN
++void sched_set_rr(struct task_struct *p, int priority)
++{
++	struct sched_param sp = { .sched_priority = priority };
++	WARN_ON_ONCE(sched_setscheduler_nocheck(p, SCHED_RR, &sp) != 0);
++}
++EXPORT_SYMBOL_GPL(sched_set_rr);
++#endif
++
+ void sched_set_normal(struct task_struct *p, int nice)
+ {
+ 	struct sched_attr attr = {
+diff -urN a/kernel/signal.c b/kernel/signal.c
+--- a/kernel/signal.c	2024-11-18 22:04:18.082054994 +0800
++++ b/kernel/signal.c	2024-11-18 22:18:20.578450992 +0800
+@@ -1068,6 +1068,44 @@
+ 	return (sig < SIGRTMIN) && sigismember(&signals->signal, sig);
+ }
+ 
++#ifdef CONFIG_HSAN
++typedef int (*signal_nb)(char *name, int pid, int sig);
++
++static atomic64_t g_signal_nbl = ATOMIC64_INIT(0);
++
++static void __signal_notifier(struct task_struct *t, int sig)
++{
++	signal_nb callback = (uintptr_t)atomic64_read(&g_signal_nbl);
++
++	if (callback == NULL)
++		return;
++
++	callback(t->comm, t->tgid, sig);
++}
++
++void signal_notify_register(signal_nb callback)
++{
++	if (callback == NULL || atomic64_read(&g_signal_nbl) != 0) {
++		pr_err("signal notify already reg\n");
++		return;
++	}
++
++	atomic64_set(&g_signal_nbl, (uintptr_t)callback);
++}
++EXPORT_SYMBOL(signal_notify_register);
++
++void signal_notify_unregister(void * callback)
++{
++	if (atomic64_read(&g_signal_nbl) != (uintptr_t)callback) {
++		pr_err("invalidate callback\n");
++		return;
++	}
++
++	atomic64_set(&g_signal_nbl, 0);
++}
++EXPORT_SYMBOL(signal_notify_unregister);
++#endif
++
+ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struct *t,
+ 			enum pid_type type, bool force)
+ {
+@@ -1163,6 +1201,9 @@
+ out_set:
+ 	signalfd_notify(t, sig);
+ 	sigaddset(&pending->signal, sig);
++#ifdef CONFIG_HSAN
++	__signal_notifier(t, sig);
++#endif
+ 
+ 	/* Let multiprocess signals appear after on-going forks */
+ 	if (type > PIDTYPE_TGID) {
+diff -urN a/kernel/time/sched_clock.c b/kernel/time/sched_clock.c
+--- a/kernel/time/sched_clock.c	2024-11-18 22:04:18.102055385 +0800
++++ b/kernel/time/sched_clock.c	2024-11-18 22:18:20.582451071 +0800
+@@ -149,8 +149,12 @@
+ 	return HRTIMER_RESTART;
+ }
+ 
++#ifdef CONFIG_HSAN
++void sched_clock_register(u64 (*read)(void), int bits, unsigned long rate)
++#else
+ void __init
+ sched_clock_register(u64 (*read)(void), int bits, unsigned long rate)
++#endif
+ {
+ 	u64 res, wrap, new_mask, new_epoch, cyc, ns;
+ 	u32 new_mult, new_shift;
+@@ -158,7 +162,11 @@
+ 	char r_unit;
+ 	struct clock_read_data rd;
+ 
++#ifdef CONFIG_HSAN
++	if (cd.rate > rate && cd.actual_read_sched_clock != read)
++#else
+ 	if (cd.rate > rate)
++#endif
+ 		return;
+ 
+ 	/* Cannot register a sched_clock with interrupts on */

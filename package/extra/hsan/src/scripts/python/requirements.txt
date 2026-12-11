@@ -1,0 +1,6 @@
+importlib_metadata==1.7.0
+more_itertools==7.0.0
+zipp==0.5.0
+prettytable==2.5.0
+sh==1.14.2
+wcwidth==0.2.6

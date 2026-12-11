@@ -1,0 +1,30 @@
+#################################################################
+#
+include $(HI_SCRIPT_ENV_PATH)
+#
+HI_CURRENT_DIR =$(shell pwd)
+#
+
+.PHONY:pkg_prebuild
+pkg_prebuild:
+	make pkg_prebuild -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;
+
+.PHONY:pkg_config
+pkg_config:
+	make pkg_config -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;
+
+.PHONY: pkg_build
+pkg_build:
+	make pkg_build -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;
+
+.PHONY:pkg_install
+pkg_install:
+	make pkg_install -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;
+
+.PHONY: pkg_clean
+pkg_clean:
+	make pkg_clean -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;
+
+.PHONY:pkg_delete
+pkg_delete:
+	make pkg_delete -f Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) -C $(HI_CURRENT_DIR)/bootloader;

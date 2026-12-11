@@ -1,0 +1,77 @@
+Index: netifd-2022-08-25-76d2d41b/system-linux.c
+===================================================================
+--- netifd-2022-08-25-76d2d41b.orig/system-linux.c
++++ netifd-2022-08-25-76d2d41b/system-linux.c
+@@ -616,6 +616,60 @@ static int system_get_arp_accept(struct
+ 			dev->ifname, buf, buf_sz);
+ }
+ 
++static void devicehotplug_complete(struct uloop_process *proc, int ret);
++static struct uloop_process device_task = {
++		.cb = devicehotplug_complete,
++};
++
++static void
++devicehotplug_complete(struct uloop_process *proc, int ret)
++{
++		return;
++}
++
++static void run_cmd(const char *ifname, bool state)
++{
++	char *argv[3];
++	int pid;
++	char portnum[2];
++
++	if (strncmp("eth", ifname, 3))
++	{
++		return;
++	}
++
++	pid = fork();
++	if (pid < 0)
++		return;
++
++	if (pid > 0)
++	{
++		device_task.pid = pid;
++		uloop_process_add(&device_task);
++		return;
++	}
++
++	sscanf(ifname, "eth%1s", portnum);
++
++	if (state)
++	{
++		setenv("ACTION", "linkup",1);
++	}
++	else
++	{
++		setenv("ACTION", "linkdown",1);
++	}
++
++	setenv("INTERFACE", ifname, 1);
++	setenv("PORTNUM", portnum, 1);
++
++	argv[0] = hotplug_cmd_path;
++	argv[1] = "gmac";
++	argv[2] = NULL;
++	execvp(argv[0], argv);
++	exit(127);
++}
++
+ /* Evaluate netlink messages */
+ static int cb_rtnl_event(struct nl_msg *msg, void *arg)
+ {
+@@ -641,6 +695,11 @@ static int cb_rtnl_event(struct nl_msg *
+ 	if (dev->type == &simple_device_type)
+ 		device_set_present(dev, true);
+ 
++	if (dev->link_active != link_state)
++	{
++		run_cmd(dev->ifname,link_state);
++	}
++
+ 	device_set_link(dev, link_state ? true : false);
+ 
+ out:

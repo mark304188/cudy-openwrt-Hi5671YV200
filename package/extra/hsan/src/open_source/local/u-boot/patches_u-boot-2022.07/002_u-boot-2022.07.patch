@@ -1,0 +1,40 @@
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong0/Kconfig tmp/board/hisilicon/tiangong0/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong0/Kconfig	2024-05-28 14:32:36.245833025 +0800
++++ tmp/board/hisilicon/tiangong0/Kconfig	2024-05-28 14:32:35.397814549 +0800
+@@ -23,7 +23,7 @@
+ config MULTIUPG
+ 	bool "multiupg"
+ 	default y
+-	
++
+ config ACTIVE_STANDBY_BOOT
+ 	bool "active_standby_boot"
+ 	default y
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong1/Kconfig tmp/board/hisilicon/tiangong1/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong1/Kconfig	2024-05-28 14:32:35.425815160 +0800
++++ tmp/board/hisilicon/tiangong1/Kconfig	2024-05-28 14:32:35.397814549 +0800
+@@ -24,6 +24,10 @@
+ config SYS_CONFIG_NAME
+ 	default "tiangong1"
+ 
++config MULTIUPG
++	bool "multiupg"
++	default y
++
+ config ACTIVE_STANDBY_BOOT
+ 	bool "active_standby_boot"
+ 	default y
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong2/Kconfig tmp/board/hisilicon/tiangong2/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong2/Kconfig	2024-05-28 14:32:35.425815160 +0800
++++ tmp/board/hisilicon/tiangong2/Kconfig	2024-05-28 14:32:35.397814549 +0800
+@@ -24,6 +24,10 @@
+ config SYS_CONFIG_NAME
+ 	default "tiangong2"
+ 
++config MULTIUPG
++	bool "multiupg"
++	default y
++
+ config ACTIVE_STANDBY_BOOT
+ 	bool "active_standby_boot"
+ 	default y

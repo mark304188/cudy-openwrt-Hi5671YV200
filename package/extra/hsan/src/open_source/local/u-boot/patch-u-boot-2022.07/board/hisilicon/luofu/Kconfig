@@ -1,0 +1,38 @@
+if TARGET_LUOFU
+
+config HSAN
+	bool "CONFIG_HSAN macro"
+	default y
+
+config CHIP_LUOFU
+	bool "CONFIG_CHIP_LUOFU macro"
+	default y
+
+config SYS_VENDOR
+	default "hisilicon"
+
+config SYS_BOARD
+	default "luofu"
+
+config SYS_SOC
+	default "luofu"
+
+config SYS_CONFIG_NAME
+	default "luofu"
+
+config MULTIUPG
+	bool "multiupg"
+	default y
+
+config ACTIVE_STANDBY_BOOT
+	bool "active_standby_boot"
+	default y
+
+config CUDY_LED_SYSTEM
+	string "cudy led gpio sets"
+	default ""
+
+config CUDY_LED_ACTIVE
+	string "cudy led gpio active low/high"
+	default ""
+endif

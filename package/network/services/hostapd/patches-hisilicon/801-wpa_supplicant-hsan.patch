@@ -1,0 +1,233 @@
+diff -urN a/src/connectivity_patch/connectivity_patch.c b/src/connectivity_patch/connectivity_patch.c
+--- a/src/connectivity_patch/connectivity_patch.c	2024-07-03 21:57:57.353789163 +0800
++++ b/src/connectivity_patch/connectivity_patch.c	2024-07-04 10:55:01.564791538 +0800
+@@ -49,7 +49,9 @@
+ 
+ #ifdef CONFIG_HSAN_PATCH
+ #include "ap/hostapd.h"
++#include "../wpa_supplicant/wpa_supplicant_i.h"
+ #endif
++
+ /*****************************************************************************
+   2 ȫ�ֱ�������
+ *****************************************************************************/
+@@ -1649,6 +1651,28 @@
+ 
+     return;
+ }
++
++void wpa_hsan_report(unsigned int en_event_stat, struct wpa_supplicant *wpa_s, unsigned int en_stat, const u8 *puc_sta_mac)
++{
++	unsigned char auc_null_sta[ETH_ALEN] = {0};
++	wpa_printf(MSG_WARNING, "wpa_hsan_report\n");
++	if (en_event_stat == HSAN_EVENT_ONLINE_OFFLINE )
++	{
++		if (en_stat >= HSAN_WLAN_BUTT)
++			return;
++
++		if (NULL == puc_sta_mac)
++		{
++			wpa_s->driver->access_event(wpa_s->ifname, en_stat, auc_null_sta);
++		}
++		else
++		{
++			wpa_s->driver->access_event(wpa_s->ifname, en_stat, puc_sta_mac);
++		}
++	}
++
++	return;
++}
+ #endif
+ 
+ 
+diff -urN a/src/connectivity_patch/connectivity_patch_wpa.h b/src/connectivity_patch/connectivity_patch_wpa.h
+--- a/src/connectivity_patch/connectivity_patch_wpa.h	1970-01-01 08:00:00.000000000 +0800
++++ b/src/connectivity_patch/connectivity_patch_wpa.h	2024-07-04 12:31:03.028965227 +0800
+@@ -0,0 +1,47 @@
++/******************************************************************************
++
++                  版权所有 (C), 2024-2034, 华为技术有限公司
++
++ ******************************************************************************
++  文 件 名   : connectivity_patch_wpa.h
++  版 本 号   : 初稿
++  生成日期   : 2024年7月4日
++  最近修改   :
++  功能描述   : connectivity 项目 wpa-supplicant patch 头文件
++  函数列表   :
++  修改历史   :
++  1.日    期   : 2024年7月4日
++    修改内容   : 创建文件
++
++******************************************************************************/
++
++
++#ifdef __cplusplus
++#if __cplusplus
++extern "C" {
++#endif
++#endif
++
++#ifndef __CONNECTIVITY_PATCH_WPA_H
++#define __CONNECTIVITY_PATCH_WPA_H
++
++/*****************************************************************************
++  头文件包含
++*****************************************************************************/
++#include "connectivity_patch.h"
++#include "../wpa_supplicant/wpa_supplicant_i.h"
++
++/*****************************************************************************
++  函数声明
++*****************************************************************************/
++#ifdef CONFIG_HSAN_PATCH
++void wpa_hsan_report(unsigned int en_event_stat, struct wpa_supplicant *wpa_s, unsigned int en_stat, const u8 *puc_sta_mac);
++#endif
++
++#endif //__CONNECTIVITY_PATCH_WPA_H
++
++#ifdef __cplusplus
++    #if __cplusplus
++        }
++    #endif
++#endif
+diff -urN a/wpa_supplicant/eap_register.c b/wpa_supplicant/eap_register.c
+--- a/wpa_supplicant/eap_register.c	2022-01-17 04:51:29.000000000 +0800
++++ b/wpa_supplicant/eap_register.c	2024-07-04 11:04:32.984002765 +0800
+@@ -12,6 +12,12 @@
+ #include "eap_peer/eap_methods.h"
+ #include "eap_server/eap_methods.h"
+ #include "wpa_supplicant_i.h"
++#ifdef CONFIG_CONNECTIVITY_PATCH
++#include "connectivity_patch/connectivity_patch_wpa.h"
++#ifndef CONFIG_WPS_STRICT
++#define WPS_WORKAROUNDS
++#endif /* CONFIG_WPS_STRICT */
++#endif
+ 
+ 
+ /**
+diff -urN a/wpa_supplicant/events.c b/wpa_supplicant/events.c
+--- a/wpa_supplicant/events.c	2024-07-03 21:57:57.341788947 +0800
++++ b/wpa_supplicant/events.c	2024-07-04 11:04:42.984194043 +0800
+@@ -50,7 +50,9 @@
+ #include "mesh_mpm.h"
+ #include "wmm_ac.h"
+ #include "dpp_supplicant.h"
+-
++#ifdef CONFIG_HSAN_PATCH
++#include "../connectivity_patch/connectivity_patch_wpa.h"
++#endif
+ 
+ #define MAX_OWE_TRANSITION_BSS_SELECT_COUNT 5
+ 
+@@ -3561,6 +3563,10 @@
+ 			" reason=%d%s",
+ 			MAC2STR(bssid), reason_code,
+ 			locally_generated ? " locally_generated=1" : "");
++#ifdef CONFIG_HSAN_PATCH
++			if (wpa_s->wpa_state == WPA_COMPLETED)
++				wpa_hsan_report(HSAN_EVENT_ONLINE_OFFLINE, wpa_s, HSAN_WLAN_OFFLINE, wpa_s->bssid);
++#endif
+ 	}
+ }
+ 
+diff -urN a/wpa_supplicant/main.c b/wpa_supplicant/main.c
+--- a/wpa_supplicant/main.c	2024-07-03 21:57:57.313788442 +0800
++++ b/wpa_supplicant/main.c	2024-07-04 09:33:36.969100346 +0800
+@@ -17,6 +17,11 @@
+ #include "wpa_supplicant_i.h"
+ #include "driver_i.h"
+ #include "p2p_supplicant.h"
++#ifdef CONFIG_CONNECTIVITY_PATCH
++#include<sys/types.h>
++#include<unistd.h>
++#include<dirent.h>
++#endif
+ 
+ 
+ static void usage(void)
+@@ -188,6 +193,18 @@
+ 	struct wpa_params params;
+ 	struct wpa_global *global;
+ 
++#ifdef CONFIG_CONNECTIVITY_PATCH
++    char cmd[64] = {0};
++    int  proc_self_pid;
++    proc_self_pid = getpid();
++#ifdef CONFIG_CONNECTIVITY_TASKSET_THREAD  //835��Ʒ�󶨵���0
++    snprintf(cmd, sizeof(cmd), "taskset -p 0x00000001 %d", proc_self_pid);
++#else
++    snprintf(cmd, sizeof(cmd), "taskset -p 0x00000002 %d", proc_self_pid);
++#endif
++    system(cmd);
++#endif
++
+ 	if (os_program_init())
+ 		return -1;
+ 
+diff -urN a/wpa_supplicant/Makefile b/wpa_supplicant/Makefile
+--- a/wpa_supplicant/Makefile	2024-07-03 21:57:57.313788442 +0800
++++ b/wpa_supplicant/Makefile	2024-07-04 09:36:48.544503971 +0800
+@@ -1789,6 +1789,15 @@
+ OBJS += autoscan.o
+ endif
+ 
++ifdef CONFIG_CONNECTIVITY_PATCH
++CFLAGS += -DCONFIG_CONNECTIVITY_PATCH
++OBJS += ../src/connectivity_patch/connectivity_patch.o
++endif
++CFLAGS += -DCONFIG_HSAN_PATCH
++ifeq ($(CONFIG_TARGET_PRODUCT), WS835DMB)
++CFLAGS += -DCONFIG_CONNECTIVITY_TASKSET_THREAD
++endif
++
+ ifdef CONFIG_EXT_PASSWORD_TEST
+ OBJS += ../src/utils/ext_password_test.o
+ CFLAGS += -DCONFIG_EXT_PASSWORD_TEST
+@@ -1839,7 +1848,7 @@
+ OBJS += ../src/wps/wps_module_tests.o
+ endif
+ endif
+-
++OBJS += ../src/ap/ap_error.o
+ OBJS += ../src/drivers/driver_common.o
+ OBJS_priv += ../src/drivers/driver_common.o
+ 
+diff -urN a/wpa_supplicant/wpa_supplicant.c b/wpa_supplicant/wpa_supplicant.c
+--- a/wpa_supplicant/wpa_supplicant.c	2024-07-03 21:57:57.313788442 +0800
++++ b/wpa_supplicant/wpa_supplicant.c	2024-07-04 11:04:51.164350427 +0800
+@@ -68,7 +68,12 @@
+ #include "ap/ap_config.h"
+ #include "ap/hostapd.h"
+ #endif /* CONFIG_MESH */
+-
++#ifdef CONFIG_CONNECTIVITY_PATCH
++#include "../src/ap/ap_error.h"
++#endif
++#ifdef CONFIG_HSAN_PATCH
++#include "../connectivity_patch/connectivity_patch_wpa.h"
++#endif
+ const char *const wpa_supplicant_version =
+ "wpa_supplicant v" VERSION_STR "\n"
+ "Copyright (c) 2003-2022, Jouni Malinen <j@w1.fi> and contributors";
+@@ -1049,6 +1054,9 @@
+ 			ssid ? ssid->id : -1,
+ 			ssid && ssid->id_str ? ssid->id_str : "",
+ 			fils_hlp_sent ? " FILS_HLP_SENT" : "");
++#ifdef CONFIG_HSAN_PATCH
++			wpa_hsan_report(HSAN_EVENT_ONLINE_OFFLINE, wpa_s, HSAN_WLAN_ONLINE_SUCC, wpa_s->bssid);
++#endif
+ #endif /* CONFIG_CTRL_IFACE || !CONFIG_NO_STDOUT_DEBUG */
+ 		wpas_clear_temp_disabled(wpa_s, ssid, 1);
+ 		wpa_s->consecutive_conn_failures = 0;
+@@ -7243,6 +7251,9 @@
+ 
+ 	wpas_ubus_add_bss(wpa_s);
+ 
++#ifdef CONFIG_CONNECTIVITY_PATCH
++    dev_excp_handler_init(wpa_s, wpa_s->ifname);
++#endif
+ 	return wpa_s;
+ }
+ 

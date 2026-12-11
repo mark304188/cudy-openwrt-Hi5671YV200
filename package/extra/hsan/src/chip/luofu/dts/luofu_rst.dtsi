@@ -1,0 +1,14 @@
+/*
+ * dts file for Hisilicon luofu Development Board
+ *
+ * Copyright (C) 2022-09-07, Hisilicon Ltd.
+ *
+ */
+
+/ {
+	top_reset: reset0 {
+		compatible = "hsan,hsan-reset";
+		#reset-cells = <2>;
+		value = <0x0>;
+	};
+};

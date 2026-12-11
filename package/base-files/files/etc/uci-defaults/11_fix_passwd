@@ -1,0 +1,10 @@
+#!/bin/sh
+
+[ "$(bdinfo dbg)" == OK -o "$(uci -q get system.@system[0].ttylogin)" == 1 ] || {
+	newpasswd="$(echo -n $(bdinfo fuuid)$(bdinfo hmac) | sha256sum | cut -f1 -d' ')"
+	(echo "$newpasswd"; sleep 1 ; echo "$newpasswd") | passwd root
+	uci set system.@system[0].ttylogin='1'
+	uci commit system
+}
+
+exit 0

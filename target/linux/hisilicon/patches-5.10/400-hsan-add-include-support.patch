@@ -1,0 +1,313 @@
+diff -urN a/include/linux/clk-provider.h b/include/linux/clk-provider.h
+--- a/include/linux/clk-provider.h	2024-11-18 22:04:15.153997824 +0800
++++ b/include/linux/clk-provider.h	2024-11-18 22:18:20.522449904 +0800
+@@ -33,6 +33,8 @@
+ /* duty cycle call may be forwarded to the parent clock */
+ #define CLK_DUTY_CYCLE_PARENT	BIT(13)
+ 
++#define CLK_INTERRUPTIBLE	BIT(31) /* the clk operation can be interrupted */
++
+ struct clk;
+ struct clk_hw;
+ struct clk_core;
+diff -urN a/include/linux/gpio/driver.h b/include/linux/gpio/driver.h
+--- a/include/linux/gpio/driver.h	2024-11-18 22:04:15.314000948 +0800
++++ b/include/linux/gpio/driver.h	2024-11-18 22:18:20.522449904 +0800
+@@ -505,6 +505,12 @@
+ 				       struct device_node *np);
+ 
+ #endif /* CONFIG_OF_GPIO */
++
++#ifdef CONFIG_HSAN
++#ifdef CONFIG_HWSPINLOCK
++	struct hwspinlock *hwlock;
++#endif
++#endif
+ };
+ 
+ extern const char *gpiochip_is_requested(struct gpio_chip *gc,
+diff -urN a/include/linux/i2c.h b/include/linux/i2c.h
+--- a/include/linux/i2c.h	2024-11-18 22:04:15.342001494 +0800
++++ b/include/linux/i2c.h	2024-11-18 22:18:20.522449904 +0800
+@@ -44,6 +44,9 @@
+ #define I2C_MAX_FAST_MODE_FREQ		400000
+ #define I2C_MAX_FAST_MODE_PLUS_FREQ	1000000
+ #define I2C_MAX_TURBO_MODE_FREQ		1400000
++#ifdef CONFIG_HSAN
++#define I2C_MID_HIGH_SPEED_MODE_FREQ	2000000
++#endif
+ #define I2C_MAX_HIGH_SPEED_MODE_FREQ	3400000
+ #define I2C_MAX_ULTRA_FAST_MODE_FREQ	5000000
+ 
+diff -urN a/include/linux/if_pppox.h b/include/linux/if_pppox.h
+--- a/include/linux/if_pppox.h	2024-11-18 22:04:15.354001729 +0800
++++ b/include/linux/if_pppox.h	2024-11-18 22:18:20.526449983 +0800
+@@ -82,6 +82,10 @@
+ extern int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);
+ extern int pppox_compat_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);
+ 
++#if (defined CONFIG_HSAN)
++struct net_device *ppp_get_relate_dev(struct net_device *ppp_dev);
++#endif
++
+ #define PPPOEIOCSFWD32    _IOW(0xB1 ,0, compat_size_t)
+ 
+ /* PPPoX socket states */
+diff -urN a/include/linux/netdevice.h b/include/linux/netdevice.h
+--- a/include/linux/netdevice.h	2024-11-18 22:04:15.902012429 +0800
++++ b/include/linux/netdevice.h	2024-11-18 22:18:20.526449983 +0800
+@@ -2136,6 +2136,9 @@
+ 	rx_handler_func_t __rcu	*rx_handler;
+ 	void __rcu		*rx_handler_data;
+ 
++#ifdef CONFIG_HSAN
++	int (*hi_rx_handle)(struct sk_buff *skb);
++#endif
+ #ifdef CONFIG_NET_CLS_ACT
+ 	struct mini_Qdisc __rcu	*miniq_ingress;
+ #endif
+@@ -5364,4 +5367,11 @@
+ 		atomic_long_add((VAL), &(DEV)->stats.__##FIELD)
+ #define DEV_STATS_READ(DEV, FIELD) atomic_long_read(&(DEV)->stats.__##FIELD)
+ 
++#ifdef CONFIG_HSAN
++typedef int (*hi_netif_hook)(struct sk_buff *skb, struct net_device *dev);
++
++int hi_netif_reg_hook(hi_netif_hook hook);
++void hi_netif_unreg_hook(hi_netif_hook hook);
++#endif
++
+ #endif	/* _LINUX_NETDEVICE_H */
+diff -urN a/include/linux/netfilter/nf_conntrack_sip.h b/include/linux/netfilter/nf_conntrack_sip.h
+--- a/include/linux/netfilter/nf_conntrack_sip.h	2024-11-18 22:04:15.702008524 +0800
++++ b/include/linux/netfilter/nf_conntrack_sip.h	2024-11-18 22:18:20.526449983 +0800
+@@ -195,4 +195,8 @@
+ 			  enum sdp_header_types term,
+ 			  unsigned int *matchoff, unsigned int *matchlen);
+ 
++#ifdef CONFIG_HSAN
++int ct_sip_get_sip_enabled(void);
++#endif
++
+ #endif /* __NF_CONNTRACK_SIP_H__ */
+diff -urN a/include/linux/sched.h b/include/linux/sched.h
+--- a/include/linux/sched.h	2024-11-18 22:04:16.214018521 +0800
++++ b/include/linux/sched.h	2024-11-18 22:18:20.526449983 +0800
+@@ -1698,6 +1698,9 @@
+ extern int sched_setscheduler_nocheck(struct task_struct *, int, const struct sched_param *);
+ extern void sched_set_fifo(struct task_struct *p);
+ extern void sched_set_fifo_low(struct task_struct *p);
++#ifdef CONFIG_HSAN
++extern void sched_set_rr(struct task_struct *p, int priority);
++#endif
+ extern void sched_set_normal(struct task_struct *p, int nice);
+ extern int sched_setattr(struct task_struct *, const struct sched_attr *);
+ extern int sched_setattr_nocheck(struct task_struct *, const struct sched_attr *);
+diff -urN a/include/linux/serial_core.h b/include/linux/serial_core.h
+--- a/include/linux/serial_core.h	2024-11-18 22:04:16.242019067 +0800
++++ b/include/linux/serial_core.h	2024-11-18 22:18:20.578450992 +0800
+@@ -257,6 +257,10 @@
+ 	struct gpio_desc	*rs485_term_gpio;	/* enable RS485 bus termination */
+ 	struct serial_iso7816   iso7816;
+ 	void			*private_data;		/* generic platform data pointer */
++
++#ifdef CONFIG_HSAN
++	bool disable_sysrq;
++#endif
+ };
+ 
+ static inline int serial_port_in(struct uart_port *up, int offset)
+diff -urN a/include/linux/skbuff.h b/include/linux/skbuff.h
+--- a/include/linux/skbuff.h	2024-11-18 22:04:15.049995793 +0800
++++ b/include/linux/skbuff.h	2024-11-18 22:18:20.578450992 +0800
+@@ -609,6 +609,62 @@
+ typedef unsigned char *sk_buff_data_t;
+ #endif
+ 
++#ifdef CONFIG_HSAN
++struct hi_skbuff_qos {
++	unsigned int stats_id : 8; // 0 invalide
++	unsigned int car_id : 9; // 0 invalide
++	unsigned int pq : 3;
++	unsigned int pq_en : 1;
++
++	unsigned int tag_pri : 3;
++	unsigned int tag_pri_en : 1;
++	unsigned int dscp_en : 1;
++
++	unsigned int acc_disable : 1;
++	unsigned int rsv : 5;
++};
++
++enum hi_tnl_type {
++	HI_TNL_NONE = 0,
++	HI_TNL_NPTV6,
++	HI_TNL_6RD,
++	HI_TNL_DSLITE,
++	HI_TNL_VXLAN,
++	HI_TNL_L2TP,
++	HI_TNL_PPTP
++};
++
++struct hi_tnl_rule {
++	enum hi_tnl_type type;
++	union {
++		uint32_t prefix_len;
++		uint32_t tnl_id;
++	};
++};
++
++struct hi_ingress_info {
++	uint16_t vlan_proto;
++	uint16_t vlan_tci;
++	uint16_t tag_num;
++	uint16_t vlan_present : 1;
++	uint16_t subif_check : 1;
++	uint16_t mirror : 1;
++	uint16_t res0 : 5;
++	uint16_t igr_port : 8;
++	struct net_device *igr_dev;
++};
++
++struct hi_skbuff_ext {
++	char hi_cb[80];
++	struct hi_skbuff_qos qos;
++	struct nf_conntrack *nfct_ppp;
++	struct nf_conntrack *nfct_tnl;
++	struct hi_tnl_rule tnl_rule;
++	unsigned int br_acc_flag;
++	struct hi_ingress_info igr_info;
++};
++#endif
++
+ /**
+  *	struct sk_buff - socket buffer
+  *	@next: Next buffer in list
+@@ -749,6 +805,9 @@
+ 	 * first. This is owned by whoever has the skb queued ATM.
+ 	 */
+ 	char			cb[48] __aligned(8);
++#ifdef CONFIG_HSAN
++        struct hi_skbuff_ext hi_ext_skbuff;
++#endif
+ 
+ 	union {
+ 		struct {
+@@ -787,7 +846,12 @@
+ 				fclone:2,
+ 				peeked:1,
+ 				head_frag:1,
++#ifdef CONFIG_HSAN
++				pfmemalloc:1,
++				customize_allocator:1;
++#else
+ 				pfmemalloc:1;
++#endif
+ #ifdef CONFIG_SKB_EXTENSIONS
+ 	__u8			active_extensions;
+ #endif
+@@ -929,6 +993,13 @@
+ 	/* only useable after checking ->active_extensions != 0 */
+ 	struct skb_ext		*extensions;
+ #endif
++#if defined(CONFIG_HSAN)
++	union {
++		__u64		mark2;
++		__u64		reserved_tailroom2;
++	};
++	char		domain_name[40];        /* store dns for ipset match */
++#endif
+ };
+ 
+ #ifdef __KERNEL__
+@@ -1153,6 +1224,14 @@
+ 	return __alloc_skb(size, priority, SKB_ALLOC_FCLONE, NUMA_NO_NODE);
+ }
+ 
++#ifdef CONFIG_HSAN
++void hi_skb_priv_extend_copy(struct sk_buff *new, const struct sk_buff *old);
++int hi_skb_priv_extend_free(struct sk_buff *skb);
++typedef void (*hi_skb_free_hook)(struct sk_buff *skb);
++void hi_skb_free_hook_reg(hi_skb_free_hook hook);
++void hi_skb_free_hook_unreg(void);
++#endif
++
+ struct sk_buff *skb_morph(struct sk_buff *dst, struct sk_buff *src);
+ void skb_headers_offset_update(struct sk_buff *skb, int off);
+ int skb_copy_ubufs(struct sk_buff *skb, gfp_t gfp_mask);
+diff -urN a/include/linux/usb.h b/include/linux/usb.h
+--- a/include/linux/usb.h	2024-11-18 22:04:16.322020630 +0800
++++ b/include/linux/usb.h	2024-11-18 22:18:20.578450992 +0800
+@@ -671,6 +671,11 @@
+ 	u8 level;
+ 	u8 devaddr;
+ 
++#ifdef CONFIG_HSAN
++	unsigned int tx_status;
++	unsigned int port_num;
++#endif
++
+ 	unsigned can_submit:1;
+ 	unsigned persist_enabled:1;
+ 	unsigned reset_in_progress:1;
+diff -urN a/include/net/netfilter/nf_conntrack.h b/include/net/netfilter/nf_conntrack.h
+--- a/include/net/netfilter/nf_conntrack.h	2024-11-18 22:04:16.630026643 +0800
++++ b/include/net/netfilter/nf_conntrack.h	2024-11-18 22:18:20.578450992 +0800
+@@ -94,6 +94,9 @@
+ 
+ #if defined(CONFIG_NF_CONNTRACK_MARK)
+ 	u_int32_t mark;
++#if defined(CONFIG_HSAN)
++	u_int64_t mark2;
++#endif
+ #endif
+ 
+ #ifdef CONFIG_NF_CONNTRACK_SECMARK
+@@ -105,6 +108,15 @@
+ 
+ 	/* Storage reserved for other modules, must be the last member */
+ 	union nf_conntrack_proto proto;
++
++#ifdef CONFIG_HSAN
++	/* struct nf_conn add fields for China Unicom plug-in */
++	uint32_t layer7_id;
++	void *dpi_context;
++	unsigned char dpi_dscp[IP_CT_DIR_MAX];
++	u_int32_t app_ctrl_log;
++	u_int32_t app_ctrl_log_down;
++#endif
+ };
+ 
+ static inline struct nf_conn *
+@@ -338,4 +350,9 @@
+ #define MODULE_ALIAS_NFCT_HELPER(helper) \
+         MODULE_ALIAS("nfct-helper-" helper)
+ 
++#ifdef CONFIG_HSAN
++extern int nf_conntrack_event_hook_register(void (*hook)(enum ip_conntrack_events event, struct nf_conn *ct));
++extern int nf_conntrack_event_hook_unregister(void);
++#endif
++
+ #endif /* _NF_CONNTRACK_H */
+diff -urN a/include/uapi/asm-generic/termbits.h b/include/uapi/asm-generic/termbits.h
+--- a/include/uapi/asm-generic/termbits.h	2024-11-18 22:04:17.022034297 +0800
++++ b/include/uapi/asm-generic/termbits.h	2024-11-18 22:18:20.578450992 +0800
+@@ -157,6 +157,7 @@
+ #define  B3000000 0010015
+ #define  B3500000 0010016
+ #define  B4000000 0010017
++#define  B10000000 0010020
+ #define CIBAUD	  002003600000	/* input baud rate */
+ #define CMSPAR	  010000000000	/* mark or space (stick) parity */
+ #define CRTSCTS	  020000000000	/* flow control */
+diff -urN a/include/uapi/linux/if_bridge.h b/include/uapi/linux/if_bridge.h
+--- a/include/uapi/linux/if_bridge.h	2024-11-18 22:04:17.130036406 +0800
++++ b/include/uapi/linux/if_bridge.h	2024-11-18 22:18:20.578450992 +0800
+@@ -98,6 +98,7 @@
+ 	__u8 port_hi;
+ 	__u8 pad0;
+ 	__u16 unused;
++	__u8 name[IFNAMSIZ];
+ };
+ 
+ /* Bridge Flags */

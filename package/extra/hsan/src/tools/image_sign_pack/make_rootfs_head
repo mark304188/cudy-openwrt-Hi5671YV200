@@ -1,0 +1,73 @@
+#! /bin/bash
+
+cd ${1}/image_sign_pack
+
+current_path=`pwd`
+tool_path=${1}
+input_path=${2}
+output_path=${3}
+solution_path=${4}
+uboot_region_size=${5}
+chip_name=${6}
+product_name=${8}
+unsecboot=${9}
+image_hash_check=${10}
+
+image_pack_path=$current_path/output
+if test -n "${7}" && test -d "${7}"; then
+	image_pack_path=${7}
+fi
+
+if [ "emei" == ${chip_name} -o "jiuzhai" == ${chip_name} -o "qishan" == "${chip_name}" \
+    -o "tiangong0" == "${chip_name}" \
+    -o "luofu" == "${chip_name}" -o "xiling" == "${chip_name}" ];then
+    exit 0
+fi
+
+rm -rf ${image_pack_path}
+mkdir -p ${image_pack_path}
+
+echo "image_pack_path=" $image_pack_path
+
+if [ "qishan" == "${chip_name}" -o "tiangong2" == "${chip_name}" \
+    -o "tiangong0" == "${chip_name}" -o "tiangong2e" == "${chip_name}" ];then
+    chip_arch=armv8
+fi
+
+if [ "tiangong1" == "${chip_name}" -o "luofu" == "${chip_name}" -o "xiling" == "${chip_name}" ];then
+    chip_arch=arm
+fi
+
+esbc_len=$(ls -l ${output_path}/hi_esbc_origin.bin | awk '{print $5}')
+
+hash_bypass=n
+if test "ON" = "${image_hash_check}";then
+    hash_bypass=y
+fi
+
+if test "ON" = "${unsecboot}" ;then
+    exit 0
+fi
+
+#make rootfs ro with sign
+for index in {0..2}
+do
+    if [ -e ${input_path}/rootfs.ro.tmp.$index ]; then
+        echo "-----------rootfs image pack----------------"
+        ./gen_all_bin.sh \
+            -i ${input_path}/rootfs.ro.tmp.$index \
+            -o ${image_pack_path} \
+            -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+            -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+            -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+            -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+            -m rootfs \
+            -l ${esbc_len} \
+            -v ${chip_arch} \
+            -u ${uboot_region_size} \
+            -c ${chip_name} \
+            -h ${hash_bypass}
+        cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/rootfs.ro.header.$index.bin
+        cp ${image_pack_path}/rootfs.ro.header.$index.bin ${output_path}/../tmpfs/etc/rootfs.ro.header.$index.bin
+    fi
+done

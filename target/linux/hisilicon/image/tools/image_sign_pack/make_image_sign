@@ -1,0 +1,282 @@
+#! /bin/bash
+
+cd $1/image_sign_pack
+
+current_path=`pwd`
+tool_path=$1
+output_path=$2
+solution_path=$3
+uboot_region_size=$4
+chip_name=$5
+product_name=$7
+unsecboot=$8
+image_hash_check=$9
+
+image_pack_path=$current_path/output
+if test -n "$6" && test -d "$6"; then
+	image_pack_path=$6
+fi
+
+# xiling tiangongX qishan
+# emei luofu
+
+# secboot filter
+if [ "emei" == ${chip_name} -o "jiuzhai" == "${chip_name}" ];then
+    exit 0
+fi
+
+rm -rf ${image_pack_path}
+mkdir -p ${image_pack_path}
+
+echo "image_pack_path=" $image_pack_path
+
+if [ "qishan" == "${chip_name}" -o "tiangong2" == "${chip_name}" \
+    -o "tiangong0" == "${chip_name}" -o "tiangong2e" == "${chip_name}" \
+    -o "tianhe" == "${chip_name}" ];then
+    chip_arch=armv8
+fi
+
+if [ "tiangong1" == "${chip_name}" -o "luofu" == "${chip_name}" -o "xiling" == "${chip_name}" ];then
+    chip_arch=arm
+fi
+
+if test "wuxing" = "${chip_name}";then
+    chip_arch=riscv
+fi
+
+hash_bypass=n
+if test "ON" = "${image_hash_check}";then
+    hash_bypass=y
+fi
+
+esbc_len=$(ls -l ${output_path}/hi_esbc_origin.bin | awk '{print $5}')
+
+if [ "luofu" == "${chip_name}" ];then
+    ./gen_all_bin.sh \
+        -i ${output_path}/hi_uboot_origin.bin \
+        -o ${image_pack_path} \
+        -m uboot \
+        -l ${esbc_len} \
+        -v ${chip_arch}  \
+        -u ${uboot_region_size} \
+        -c ${chip_name} \
+        -h ${hash_bypass}
+    cp ${image_pack_path}/verifyboot0/double/image_attached_desc.bin ${output_path}/hi_uboot.bin
+    exit 0
+fi
+
+if test "tiangong0" = "${chip_name}"; then
+    src_file=${output_path}/hi_esbc_uart_origin.bin
+    dst_file=${output_path}/hi_esbc_uart.bin
+
+    esbc_size=`expr $(wc -c ${src_file} | awk '{print $1}') + 32`
+
+    rm -rf ${image_pack_path}/esbc_uart_fill.bin
+    rm -rf ${image_pack_path}/esbc_uart_sha256sum_head.bin
+    rm -rf ${image_pack_path}/hi_esbc_uart.bin
+    rm -rf ${image_pack_path}/esbc_uart_origin_fill.bin
+
+    dd if=/dev/zero of=${image_pack_path}/esbc_uart_fill.bin \
+        count=1 bs=`expr 1024 - $esbc_size % 1024`
+
+    cat ${src_file} ${image_pack_path}/esbc_uart_fill.bin >> \
+        ${image_pack_path}/esbc_uart_origin_fill.bin
+
+    esbc_hash=$(sha256sum ${image_pack_path}/esbc_uart_origin_fill.bin | awk '{print $1}')
+    echo "sha256sum ${image_pack_path}/esbc_uart_origin_fill.bin :"
+    echo "==[ $esbc_hash ]=="
+    echo $esbc_hash | xxd -r -ps >> ${image_pack_path}/esbc_uart_sha256sum_head.bin
+    cat ${image_pack_path}/esbc_uart_sha256sum_head.bin \
+        ${image_pack_path}/esbc_uart_origin_fill.bin \
+        >> ${image_pack_path}/hi_esbc_uart.bin
+    cp ${image_pack_path}/hi_esbc_uart.bin ${dst_file}
+fi
+
+# make hi_esbc.bin with sign
+./gen_all_bin.sh \
+    -i ${output_path}/hi_esbc_origin.bin \
+    -o ${image_pack_path} \
+    -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+    -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+    -m esbc \
+    -l ${esbc_len} \
+    -v ${chip_arch} \
+    -u ${uboot_region_size} \
+    -c ${chip_name} \
+    -h ${hash_bypass}
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/hi_esbc_sign.bin
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.aes.bin ${image_pack_path}/hi_esbc_sign_aes.bin
+cp ${image_pack_path}/hi_esbc_sign.bin ${output_path}/hi_esbc.bin
+cp ${image_pack_path}/hi_esbc_sign_aes.bin ${output_path}/hi_esbc_sign_aes.bin
+
+if test "wuxing" = "${chip_name}";then
+    exit 0
+fi
+
+#make hi_ddr_init_origin.bin with sign
+./gen_all_bin.sh \
+    -i ${output_path}/hi_ddr_init_origin.bin \
+    -o ${image_pack_path} \
+    -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+    -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+    -m ddr_init \
+    -l ${esbc_len} \
+    -v ${chip_arch} \
+    -u ${uboot_region_size} \
+    -c ${chip_name} \
+    -h ${hash_bypass}
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/hi_ddr_init_sign.bin
+cp ${image_pack_path}/hi_ddr_init_sign.bin ${image_pack_path}/hi_ddr_init.bin
+
+#make hi_uboot_origin.bin with sign
+./gen_all_bin.sh \
+    -i ${output_path}/hi_uboot_origin.bin \
+    -o ${image_pack_path} \
+    -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+    -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+    -m uboot \
+    -l ${esbc_len} \
+    -v ${chip_arch} \
+    -u ${uboot_region_size} \
+    -c ${chip_name} \
+    -h ${hash_bypass}
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/u-boot_sign.bin
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.aes.bin ${image_pack_path}/u-boot_sign_aes.bin
+
+cp ${image_pack_path}/hi_ddr_init_sign.bin ${image_pack_path}/hi_uboot.bin
+cat ${image_pack_path}/u-boot_sign.bin >> ${image_pack_path}/hi_uboot.bin
+cp ${image_pack_path}/hi_uboot.bin ${output_path}/hi_uboot.bin
+
+cp ${image_pack_path}/hi_ddr_init_sign.bin ${image_pack_path}/hi_uboot_sign_aes.bin
+cat ${image_pack_path}/u-boot_sign_aes.bin >> ${image_pack_path}/hi_uboot_sign_aes.bin
+cp ${image_pack_path}/hi_uboot_sign_aes.bin ${output_path}/hi_uboot_sign_aes.bin
+
+#make hi_fip.bin with sign
+if [ -e ${output_path}/hi_fip_origin.bin ];then
+    if test "ON" = "${unsecboot}";then
+        cp ${output_path}/hi_fip_origin.bin ${output_path}/hi_fip.bin
+    else
+        ./gen_all_bin.sh \
+            -i ${output_path}/hi_fip_origin.bin \
+            -o ${image_pack_path} \
+            -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+            -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+            -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+            -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+            -m fip \
+            -l ${esbc_len} \
+            -v ${chip_arch} \
+            -u ${uboot_region_size} \
+            -c ${chip_name} \
+            -h ${hash_bypass}
+        cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/hi_fip.bin
+        cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.aes.bin ${image_pack_path}/hi_fip_sign_aes.bin
+        cp ${image_pack_path}/hi_fip.bin ${output_path}/hi_fip.bin
+        cp ${image_pack_path}/hi_fip_sign_aes.bin ${output_path}/hi_fip_sign_aes.bin
+    fi
+fi
+
+if test "OFF" = "${unsecboot}";then
+    python3 ./gen_rsa_key/efuse_pubkh.py ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey
+fi
+
+#padding hi_esbc_origin.bin to 128k with 0xff
+if [ "xiling" == "${chip_name}" ];then
+    cp ${output_path}/hi_esbc_origin.bin ${output_path}/hi_esbc_padding.bin
+
+    esbc_len=$(ls -l ${output_path}/hi_esbc_origin.bin | awk '{print $5}')
+    echo esbc_len $esbc_len
+
+    padding_len=$[131072 - $esbc_len]
+    echo padding_len $padding_len
+
+    i=0
+    while ((i<$padding_len))
+    do
+        echo -e '\0377\c' >> ${output_path}/hi_esbc_padding.bin
+        let i++
+    done
+
+    result=$(sha256sum ${output_path}/hi_esbc_padding.bin | awk '{print $1}')
+    echo hi_esbc_padding sha256: $result
+
+    cp ${solution_path}/boot/ddr_init/hi_ddr_init_xiling_ddr3.bin ${output_path}/hi_ddr_init_xiling_ddr3.bin
+    cp ${solution_path}/boot/ddr_init/hi_ddr_init_xiling_ddr4.bin ${output_path}/hi_ddr_init_xiling_ddr4.bin
+fi
+
+# usb download filter
+if [ "qishan" != "${chip_name}" -a "tiangong2" != "${chip_name}" -a "tiangong1" != "${chip_name}" ];then
+    exit 0
+fi
+
+#for fastboot
+#hi_esbc_fastboot.bin = hi_esbc_origin.bin + hi_ddr_init.bin
+cp ${output_path}/hi_esbc_origin.bin ${output_path}/hi_esbc_fastboot_origin.bin
+cat ${image_pack_path}/hi_ddr_init_sign.bin >> ${output_path}/hi_esbc_fastboot_origin.bin
+
+./gen_all_bin.sh \
+    -i ${output_path}/hi_esbc_fastboot_origin.bin \
+    -o ${image_pack_path} \
+    -r ${current_path}/gen_rsa_key/root_key/4096/default_rsa_rootkey  \
+    -s ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -b ${current_path}/gen_rsa_key/sub_key/4096/test_rsa_key_4096.txt \
+    -k ${current_path}/gen_aes_key/256/data-sm4.txt \
+    -m esbc \
+    -v ${chip_arch} \
+    -u ${uboot_region_size} \
+    -c ${chip_name} \
+    -l ${esbc_len} \
+    -h ${hash_bypass}
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.bin ${image_pack_path}/hi_esbc_fastboot.bin
+cp ${image_pack_path}/verifyboot0/double/mini_hboot_a.bin.soc.pss.aes.bin ${image_pack_path}/hi_esbc_fastboot_aes.bin
+
+result=$(sha256sum ${image_pack_path}/hi_esbc_fastboot.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${image_pack_path}/hi_esbc_fastboot.bin
+cp ${image_pack_path}/hi_esbc_fastboot.bin ${output_path}/hi_esbc_fastboot.bin
+
+result=$(sha256sum ${image_pack_path}/hi_esbc_fastboot_aes.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${image_pack_path}/hi_esbc_fastboot_aes.bin
+cp ${image_pack_path}/hi_esbc_fastboot_aes.bin ${output_path}/hi_esbc_fastboot_aes.bin
+
+#hi_all_fastboot.bin = hi_esbc.bin + hi_ddr_init.bin + hi_uboot.bin + hi_fip.bin
+cp ${output_path}/hi_esbc.bin ${output_path}/hi_all_fastboot.bin
+cat ${output_path}/hi_uboot.bin >> ${output_path}/hi_all_fastboot.bin
+cat ${output_path}/hi_fip.bin >> ${output_path}/hi_all_fastboot.bin
+result=$(sha256sum ${output_path}/hi_all_fastboot.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${output_path}/hi_all_fastboot.bin
+cp ${output_path}/hi_all_fastboot.bin ${image_pack_path}/hi_all_fastboot.bin
+
+cp ${output_path}/hi_esbc_sign_aes.bin ${output_path}/hi_all_fastboot_aes.bin
+cat ${output_path}/hi_uboot_sign_aes.bin >> ${output_path}/hi_all_fastboot_aes.bin
+cat ${output_path}/hi_fip.bin >> ${output_path}/hi_all_fastboot_aes.bin
+result=$(sha256sum ${output_path}/hi_all_fastboot_aes.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${output_path}/hi_all_fastboot_aes.bin
+cp ${output_path}/hi_all_fastboot_aes.bin ${image_pack_path}/hi_all_fastboot_aes.bin
+
+if [ "qishan" != "${chip_name}" ];then
+    exit 0
+fi
+
+#for slave chip
+cp ${image_pack_path}/hi_ddr_init_sign.bin ${image_pack_path}/hi_ddr_init_slave.bin
+result=$(sha256sum ${image_pack_path}/hi_ddr_init_slave.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${image_pack_path}/hi_ddr_init_slave.bin
+cp ${image_pack_path}/hi_ddr_init_slave.bin ${output_path}/hi_ddr_init_slave.bin
+
+cp ${image_pack_path}/hi_uboot.bin ${image_pack_path}/hi_uboot_fip_slave.bin
+cat ${output_path}/hi_fip.bin >> ${image_pack_path}/hi_uboot_fip_slave.bin
+result=$(sha256sum ${image_pack_path}/hi_uboot_fip_slave.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${image_pack_path}/hi_uboot_fip_slave.bin
+cp ${image_pack_path}/hi_uboot_fip_slave.bin ${output_path}/hi_uboot_fip_slave.bin
+
+cp ${image_pack_path}/hi_uboot_sign_aes.bin ${image_pack_path}/hi_uboot_fip_slave_aes.bin
+cat ${output_path}/hi_fip.bin >> ${image_pack_path}/hi_uboot_fip_slave_aes.bin
+result=$(sha256sum ${image_pack_path}/hi_uboot_fip_slave_aes.bin | awk '{print $1}')
+echo $result | xxd -r -ps >> ${image_pack_path}/hi_uboot_fip_slave_aes.bin
+cp ${image_pack_path}/hi_uboot_fip_slave_aes.bin ${output_path}/hi_uboot_fip_slave_aes.bin

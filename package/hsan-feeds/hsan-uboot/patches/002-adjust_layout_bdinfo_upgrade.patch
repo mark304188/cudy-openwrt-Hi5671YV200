@@ -1,0 +1,45 @@
+--- a/u-boot-2022.07/include/env_default.h
++++ b/u-boot-2022.07/include/env_default.h
+@@ -75,6 +75,9 @@ const char default_environment[] = {
+ #ifdef  CONFIG_UPDATE_ROOTFS_EXT4_ETH
+ 	"rootfsext4_update_eth="       CONFIG_UPDATE_ROOTFS_EXT4_ETH                "\0"
+ #endif
++#ifdef	CONFIG_UPDATE_BDINFO_ETH
++	"bdinfoupdate_eth="	CONFIG_UPDATE_BDINFO_ETH			"\0"
++#endif
+ #ifdef	CONFIG_REBOOT_UBOOT
+ 	"rebootuboot="	CONFIG_REBOOT_UBOOT			"\0"
+ #endif
+--- a/u-boot-2022.07/luofu.h
++++ b/u-boot-2022.07/luofu.h
+@@ -63,6 +63,9 @@
+ 		"mtd erase rootfsa;" "mtd write rootfsa 0x83200000 0x0 ${filesize};" \
+ 		"mtd erase rootfsb;" "mtd write rootfsb 0x83200000 0x0 ${filesize}"
+ 
++#define CONFIG_UPDATE_BDINFO_ETH "tftpboot 0x83200000 bdinfo.bin;" "mtd erase bdinfo;" \
++		"mtd write bdinfo 0x83200000 0x0 ${filesize}"
++
+ #define CONFIG_REBOOT_UBOOT "reset"
+ #define CONFIG_SYS_VENDORID "hsan"
+ #define CONFIG_EXTRA_ENV_SETTINGS \
+@@ -76,7 +79,9 @@
+ 		"run ubootupdate_eth\0" \
+ 	"bootmenu_4=update esbc=" \
+ 		"run esbcupdate_eth\0" \
+-	"bootmenu_5=reboot uboot=" \
++	"bootmenu_5=update bdinfo=" \
++		"run bdinfoupdate_eth\0" \
++	"bootmenu_6=reboot uboot=" \
+ 		"run rebootuboot\0" \
+ 		""
+ 
+--- a/u-boot-2022.07/scripts/config_whitelist.txt
++++ b/u-boot-2022.07/scripts/config_whitelist.txt
+@@ -1773,6 +1773,7 @@ CONFIG_UBOOT_SECTOR_COUNT
+ CONFIG_UBOOT_SECTOR_START
+ CONFIG_UEC_ETH
+ CONFIG_UEC_ETH2
++CONFIG_UPDATE_BDINFO_ETH
+ CONFIG_UPDATE_ESBC_DDR
+ CONFIG_UPDATE_ESBC_ETH
+ CONFIG_UPDATE_FIP_DDR

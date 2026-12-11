@@ -1,0 +1,27 @@
+diff -Naur u-boot-2022.07/common/board_r.c tmp/common/board_r.c
+--- u-boot-2022.07/common/board_r.c	2022-07-11 21:42:58.000000000 +0800
++++ tmp/common/board_r.c	2024-07-15 21:45:14.666774322 +0800
+@@ -507,6 +507,10 @@
+ #ifdef CONFIG_CMD_NET
+ static int initr_net(void)
+ {
++#if defined(CONFIG_HSAN)
++	if (CONFIG_BOOTDELAY == 0)
++		return;
++#endif
+ 	puts("Net:   ");
+ 	eth_initialize();
+ #if defined(CONFIG_RESET_PHY_R)
+diff -Naur u-boot-2022.07/common/main.c tmp/common/main.c
+--- u-boot-2022.07/common/main.c	2024-07-15 21:45:14.702775100 +0800
++++ tmp/common/main.c	2024-07-15 21:45:14.666774322 +0800
+@@ -137,7 +137,8 @@
+ 
+ #if defined(CONFIG_HSAN)
+ #if defined(CONFIG_MULTIUPG)
+-	net_loop(MULTIUPG);
++	if (CONFIG_BOOTDELAY != 0 && env_get_ulong("bootdelay", 0, 0) != 0)
++		net_loop(MULTIUPG);
+ #endif
+ #endif
+ 	autoboot_command(s);

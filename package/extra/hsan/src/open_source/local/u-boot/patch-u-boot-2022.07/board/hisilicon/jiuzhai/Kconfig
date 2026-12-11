@@ -1,0 +1,27 @@
+if TARGET_JIUZHAI
+
+config HSAN
+	bool "CONFIG_HSAN macro"
+	default y
+
+config CHIP_JIUZHAI
+	bool "CONFIG_CHIP_JIUZHAI macro"
+	default y
+
+config SYS_VENDOR
+	default "hisilicon"
+
+config SYS_BOARD
+	default "jiuzhai"
+
+config SYS_SOC
+	default "jiuzhai"
+
+config SYS_CONFIG_NAME
+	default "jiuzhai"
+
+config PLAT_KERNEL_ARM64
+	bool "PLAT_KERNEL_ARM64 macro"
+	default n
+
+endif

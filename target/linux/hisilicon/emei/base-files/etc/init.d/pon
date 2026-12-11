@@ -1,0 +1,19 @@
+#!/bin/sh /etc/rc.common
+# Copyright (C) 2006 OpenWrt.org
+
+STOP=91
+
+restart() {
+	:
+}
+
+stop() {
+	ifconfig eth0 down
+	ifconfig eth1 down
+	ifconfig eth2 down
+	ifconfig eth3 down
+	killall pon
+	hi_ipc /home/cmd/pon/exit_ploam
+	hi_ipc /home/cmd/pon/stop_bob
+	ifconfig pon down
+}

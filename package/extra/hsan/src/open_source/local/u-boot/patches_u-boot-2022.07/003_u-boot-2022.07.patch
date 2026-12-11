@@ -1,0 +1,16 @@
+diff -Naur u-boot-2022.07/common/autoboot.c tmp/common/autoboot.c
+--- u-boot-2022.07/common/autoboot.c	2024-06-06 17:57:30.510845420 +0800
++++ tmp/common/autoboot.c	2024-06-06 17:57:30.494845061 +0800
+@@ -448,8 +448,11 @@
+ 	bootcount_inc();
+ 
+ 	s = env_get("bootdelay");
++#if defined(CONFIG_HSAN)
++	bootdelay = CONFIG_BOOTDELAY;
++#else
+ 	bootdelay = s ? (int)simple_strtol(s, NULL, 10) : CONFIG_BOOTDELAY;
+-
++#endif
+ 	/*
+ 	 * Does it really make sense that the devicetree overrides the user
+ 	 * setting? It is possibly helpful for security since the device tree

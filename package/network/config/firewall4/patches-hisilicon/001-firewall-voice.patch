@@ -1,0 +1,16 @@
+--- a/root/etc/config/firewall	2022-10-18 15:20:56.000000000 +0800
++++ b/root/etc/config/firewall	2024-12-09 23:46:55.910347199 +0800
+@@ -127,6 +127,13 @@
+ 	option proto		udp
+ 	option target		ACCEPT
+ 
++config rule
++	option name		Allow-Voice
++	option src		wan
++	option dest_port	5060
++	option proto		udp
++	option family		ipv4
++	option target		ACCEPT
+ 
+ ### EXAMPLE CONFIG SECTIONS
+ # do not allow a specific ip to access wan

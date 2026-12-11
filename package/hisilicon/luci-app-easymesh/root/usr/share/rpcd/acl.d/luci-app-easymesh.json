@@ -1,0 +1,25 @@
+{
+	"luci-mod-easymesh": {
+		"description": "Grant access to luci-app-easymesh",
+		"read": {
+			"file": {
+				"/bin/ubus": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": ["easymesh" ]
+		},
+		"write": {
+			"file": {
+				"/etc/init.d/hsan_easymesh": [ "exec" ],
+				"/usr/bin/easymesh_restore.sh": [ "exec" ],
+				"/bin/ls": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"uci": [ "easymesh" ]
+		}
+	}
+}

@@ -1,0 +1,87 @@
+#! /bin/sh
+
+mount_jffs2()
+{
+	/bin/mount -t jffs2 -o nosuid /dev/mtdblock${mtd_num} /mnt &
+	local mount_pid=$!
+	local ret=$(ps | grep $mount_pid | grep -v 'grep')
+	local timeout=120
+	until [ -z "$ret" ]
+	do
+		if [ $timeout -le 0 ]; then
+			exit
+		fi
+		timeout=$(($timeout - 1))
+		usleep 500000
+		ret=$(ps | grep $mount_pid | grep -v 'grep')
+	done
+}
+
+insmod /lib/hisilicon/ko/hi_flash.ko
+insmod /lib/hisilicon/ko/hi_ksysenv.ko
+
+# bootreg is set to opposite partition in uboot to prevent failure
+bootreg=`cat /sys/devices/platform/sysenv/boot_reg`
+echo "cat boot_reg is $bootreg"
+
+if [ $bootreg == "10" ]; then
+	mtd_num=$(cat /proc/mtd | grep rootfsb | awk '{print $1}' | tr -cd "[0-9]")
+else
+	mtd_num=$(cat /proc/mtd | grep rootfsa | awk '{print $1}' | tr -cd "[0-9]")
+fi
+
+echo "mount and switch to jffs2 file system"
+let "timeout=100"
+until [ -b /dev/mtdblock${mtd_num} ]
+do
+	if [ $timeout -le 0 ]; then
+		exit
+	fi
+	timeout=`expr $timeout - 1`
+	usleep 100000
+done
+
+insmod /lib/modules/`uname -r`/ubi.ko mtd=/dev/mtd${mtd_num} block=/dev/ubi0_0 block=/dev/ubi0_1
+
+is_sec_rootfs=$(lsmod | grep hi_sec_rootfs)
+ret=`lsmod |grep ubi`
+if [ -z $ret ];then
+	mount_jffs2
+	insmod /lib/modules/`uname -r`/ubi.ko
+	insmod /lib/modules/`uname -r`/ubifs.ko
+else
+	#mount basic rootfs
+	let "timeout=100"
+	until [ -b /dev/ubiblock0_0 ] && [ -c /dev/ubi0_0 ]
+	do
+		if [ $timeout -le 0 ]; then
+			exit
+		fi
+		timeout=`expr $timeout - 1`
+		usleep 100000
+	done
+
+	insmod /lib/modules/`uname -r`/ubifs.ko
+	# Determine the file type of the ubiblock device.
+	is_squashfs=$(blkid dev/ubiblock0_0 | grep squashfs)
+	if [ -z $is_squashfs ];then
+		mount -t ubifs -o nosuid /dev/ubi0_0 mnt
+	else
+		if [ -z $is_sec_rootfs ]; then
+			mount -t squashfs -o ro,nosuid /dev/ubiblock0_0 mnt
+		else
+			nanddump --bb=skipbad -f /mnt/rootfs.img /dev/mtd${mtd_num}
+			echo "/etc/rootfs.ro.header.0.bin /mnt/rootfs.img" > proc/sec_rootfs
+			cat /dev/ubiblock0_0 > /mnt/rootfs.img
+			echo "/etc/rootfs.ro.header.1.bin /mnt/rootfs.img" > proc/sec_rootfs
+			loopnum=$(losetup -f | grep loop | awk '{print $1}' | tr -cd "[0-9]")
+			losetup /dev/loop${loopnum} /mnt/rootfs.img
+			mount -t squashfs -o ro,nosuid /dev/loop${loopnum} /mnt
+		fi
+	fi
+
+fi
+
+mknod -m 777 /mnt/dev/console c 5 1
+echo "" > /proc/sys/kernel/hotplug
+exec /sbin/switch_root /mnt /sbin/init

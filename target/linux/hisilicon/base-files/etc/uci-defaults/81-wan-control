@@ -1,0 +1,11 @@
+#!/bin/sh
+
+uci -q batch <<-EOT
+	delete firewall.wan_control
+	set firewall.wan_control=include
+	set firewall.wan_control.type=script
+	set firewall.wan_control.path=/usr/bin/wan_control.sh
+	commit firewall
+EOT
+
+exit 0

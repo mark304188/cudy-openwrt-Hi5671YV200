@@ -1,0 +1,44 @@
+diff -urN rpcd-2022-12-15-7de4820c_back/uci.c rpcd-2022-12-15-7de4820c/uci.c
+--- rpcd-2022-12-15-7de4820c_back/uci.c	2025-03-27 11:58:29.708822560 +0000
++++ rpcd-2022-12-15-7de4820c/uci.c	2025-03-27 11:58:46.468823496 +0000
+@@ -234,6 +234,30 @@
+ 	return rpc_uci_verify_str(section, true, false);
+ }
+ 
++/**
++ *	dev_valid_name - check if name is okay for network device
++ *	@name: name string
++ *
++ *	Network device names need to be valid file names to
++ *	allow sysfs to work.  We also disallow any kind of
++ *	whitespace.
++ */
++static bool dev_valid_name(const char *name)
++{
++	if (*name == '\0')
++		return false;
++
++	if (!strcmp(name, ".") || !strcmp(name, ".."))
++		return false;
++
++	while (*name) {
++		if (*name == '/' || *name == ':' || isspace(*name))
++			return false;
++		name++;
++	}
++	return true;
++}
++
+ /*
+  * Turn uci error state into ubus return code
+  */
+@@ -863,6 +887,9 @@
+ 		if (!rpc_uci_format_blob(opt, &ptr->value))
+ 			return UBUS_STATUS_INVALID_ARGUMENT;
+ 
++		if (!strcmp(ptr->option, "device") && !dev_valid_name(ptr->value))
++			return 0;
++
+ 		if (!ptr->o || !ptr->o->v.string || strcmp(ptr->o->v.string, ptr->value))
+ 			uci_set(cursor, ptr);
+ 	}

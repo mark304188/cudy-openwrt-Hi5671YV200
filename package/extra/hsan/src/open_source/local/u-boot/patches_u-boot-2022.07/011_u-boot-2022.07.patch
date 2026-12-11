@@ -1,0 +1,14 @@
+diff -Naur u-boot-2022.07/include/dm/uclass-id.h tmp/include/dm/uclass-id.h
+--- u-boot-2022.07/include/dm/uclass-id.h	2024-12-18 10:21:28.184287739 +0800
++++ tmp/include/dm/uclass-id.h	2024-12-18 10:21:28.173287781 +0800
+@@ -140,7 +140,9 @@
+ 	UCLASS_W1_EEPROM,	/* one-wire EEPROMs */
+ 	UCLASS_WDT,		/* Watchdog Timer driver */
+ 	UCLASS_PVBLOCK,		/* Xen virtual block device */
+-
++#ifdef CONFIG_HSAN
++	UCLASS_LEDPWM,		/* LED PWM device */
++#endif
+ 	UCLASS_COUNT,
+ 	UCLASS_INVALID = -1,
+ };

@@ -1,0 +1,56 @@
+#! /bin/sh
+
+mkdir /tmp/run -p
+
+echo userspace >/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+echo 1200000 > /sys/devices/system/cpu/cpu0/cpufreq/scaling_setspeed
+
+irq_id=`cat /proc/interrupts | grep "pie-ch0"`
+irq_id=${irq_id%%:*}
+irq_id=${irq_id##* }
+echo 1 > /proc/irq/$irq_id/smp_affinity
+irq_id=`cat /proc/interrupts | grep "pie-ch1"`
+irq_id=${irq_id%%:*}
+irq_id=${irq_id##* }
+echo 2 > /proc/irq/$irq_id/smp_affinity
+irq_id=`cat /proc/interrupts | grep "pie-ch2"`
+irq_id=${irq_id%%:*}
+irq_id=${irq_id##* }
+echo 1 > /proc/irq/$irq_id/smp_affinity
+irq_id=`cat /proc/interrupts | grep "pie-ch3"`
+irq_id=${irq_id%%:*}
+irq_id=${irq_id##* }
+echo 2 > /proc/irq/$irq_id/smp_affinity
+
+#cfe cfe_adp
+echo 1 > /proc/sys/net/ipv4/ip_forward
+echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct
+echo 180 > /proc/sys/net/netfilter/nf_conntrack_udp_timeout
+echo 61000 > /proc/sys/net/nf_conntrack_max
+
+memavailable=`cat /proc/meminfo | grep MemAvailable | tr -cd '[0-9]'`
+echo "memavailable is $memavailable"
+if [ $memavailable -lt 100000 ]; then
+    #cpu0
+    echo 0 0 100 > /proc/hsan/net/woc/skb_free
+    echo 0 1 100 > /proc/hsan/net/woc/skb_free
+    echo 0 2 100 > /proc/hsan/net/woc/skb_free
+    echo 0 3 100 > /proc/hsan/net/woc/skb_free
+    #cpu1
+    echo 1 0 100 > /proc/hsan/net/woc/skb_free
+    echo 1 1 100 > /proc/hsan/net/woc/skb_free
+    echo 1 2 100 > /proc/hsan/net/woc/skb_free
+    echo 1 3 100 > /proc/hsan/net/woc/skb_free
+    echo 0 > /proc/hsan/cfe/l4/lrn_pkt_num
+fi
+
+#enable zram when 128MB
+memtotal=$(cat /proc/meminfo | grep "MemTotal" | awk '{print $2}')
+if [ $memtotal -lt 131072 ]; then
+	echo lzo > /sys/block/zram0/comp_algorithm
+	echo 20480K > /sys/block/zram0/disksize
+	mkswap /dev/zram0
+	swapon /dev/zram0
+	#echo 800 > /proc/sys/vm/watermark_scale_factor
+fi

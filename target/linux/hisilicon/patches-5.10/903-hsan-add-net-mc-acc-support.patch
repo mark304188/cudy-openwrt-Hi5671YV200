@@ -1,0 +1,44 @@
+diff -urN a/net/bridge/br_device.c b/net/bridge/br_device.c
+--- a/net/bridge/br_device.c	2024-11-27 16:56:49.662874024 +0800
++++ b/net/bridge/br_device.c	2024-11-27 17:04:58.252697388 +0800
+@@ -93,13 +93,17 @@
+ 
+ 		mdst = br_mdb_get(br, skb, vid);
+ 		if ((mdst || BR_INPUT_SKB_CB_MROUTERS_ONLY(skb)) &&
+-		    br_multicast_querier_exists(br, eth_hdr(skb)))
++		    br_multicast_querier_exists(br, eth_hdr(skb))) {
++#if (defined CONFIG_HSAN)
++#define	HI_BR_ACC 1
++			skb->hi_ext_skbuff.br_acc_flag = HI_BR_ACC;
++#endif
+ 			br_multicast_flood(mdst, skb, false, true);
+-		else
++		} else {
+ 			br_flood(br, skb, BR_PKT_MULTICAST, false, true);
++		}
+ 	} else if ((dst = br_fdb_find_rcu(br, dest, vid)) != NULL) {
+ #if (defined CONFIG_HSAN)
+-#define	HI_BR_ACC 1
+ 		skb->hi_ext_skbuff.br_acc_flag = HI_BR_ACC;
+ #endif
+ 		br_forward(dst->dst, skb, false, true);
+diff -urN a/net/bridge/br_input.c b/net/bridge/br_input.c
+--- a/net/bridge/br_input.c	2024-11-27 16:56:49.662874024 +0800
++++ b/net/bridge/br_input.c	2024-11-27 17:04:41.740837015 +0800
+@@ -195,10 +195,14 @@
+ 		br_forward(dst->dst, skb, local_rcv, false);
+ 	} else {
+ 		br_offload_skb_disable(skb);
+-		if (!mcast_hit)
++		if (!mcast_hit) {
+ 			br_flood(br, skb, pkt_type, local_rcv, false);
+-		else
++		} else {
++#if (defined CONFIG_HSAN)
++			skb->hi_ext_skbuff.br_acc_flag = HI_BR_ACC;
++#endif
+ 			br_multicast_flood(mdst, skb, local_rcv, false);
++		}
+ 	}
+ 
+ 	if (local_rcv)

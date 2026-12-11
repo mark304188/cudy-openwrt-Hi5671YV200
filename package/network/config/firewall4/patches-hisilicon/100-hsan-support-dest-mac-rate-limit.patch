@@ -1,0 +1,18 @@
+diff -urN a/root/usr/share/ucode/fw4.uc b/root/usr/share/ucode/fw4.uc
+--- a/root/usr/share/ucode/fw4.uc	2022-10-18 15:20:56.000000000 +0800
++++ b/root/usr/share/ucode/fw4.uc	2024-12-24 16:47:40.343318010 +0800
+@@ -346,10 +346,10 @@
+ 			break;
+ 
+ 		case 'ether_addr':
+-			if (dir != 's')
+-				return NaN;
+-
+-			fields[i] = 'ether saddr';
++			if (dir == 's')
++				fields[i] = 'ether saddr';
++			else
++				fields[i] = 'ether daddr';
+ 			break;
+ 
+ 		case 'inet_service':

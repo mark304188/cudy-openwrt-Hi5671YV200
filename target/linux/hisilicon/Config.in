@@ -1,0 +1,43 @@
+menu "Hisilicon Features and Options"
+
+config LINUX_TEXT_OFFSET
+	hex "Linux kernel TEXT offset (hex)"
+	depends on TARGET_hisilicon
+	default 0x80608000
+	help
+	  This sets the load address (LOADADDR) for the Linux kernel.
+	  Must be a 32-bit hex value (e.g., 0x80608000).
+
+config KERNEL_INITRAMFS_SOURCE_DIR
+	string "Initramfs source directory"
+	depends on TARGET_hisilicon
+	help
+	  Path to the directory containing initramfs files.
+	  Must be explicitly set by the user or Makefile.
+
+config BUILD_TYPE
+	string "debug or release"
+	depends on TARGET_hisilicon
+	default "release"
+	help
+	  Build type.
+
+config TOOLCHAIN_RT_LIB_PATH
+	string "Runtime library path of toolchain"
+	depends on TARGET_hisilicon
+	help
+	  Path to the runtime library.
+
+config HSAN_SUB_DEVICE
+	string "hsan device in detail"
+	depends on TARGET_hisilicon
+	help
+	  for example, ax3000 or ax3000_lite for subtarget:luofu.
+
+config PRODUCT_IDENTIFIER
+	string "Product identifier"
+	depends on TARGET_hisilicon
+	help
+	  wrt_ax3000_lite, wrt_ax3000, wrt_hgu, wrt_g5, etc.
+
+endmenu

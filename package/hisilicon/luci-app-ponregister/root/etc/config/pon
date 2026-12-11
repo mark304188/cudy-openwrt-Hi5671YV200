@@ -1,0 +1,8 @@
+config RegInfo 'RegInfo'
+        option mode '0'
+        option pwd ''
+        option loid ''
+        option loidpwd ''
+
+config Adapt 'Adapt'
+        option mode 'gpon'

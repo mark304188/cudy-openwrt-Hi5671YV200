@@ -1,0 +1,79 @@
+#! /bin/sh
+
+HI_CUR_DIR=`pwd`
+HI_CHIP_NAME=$1
+HI_PRODUCT_CLASS=$2
+HI_BUILD_TYPE=$3
+HI_ROOTFS_RW=$4
+
+HI_ROOT_DIR=${HI_CUR_DIR}/../../../../..
+HSAN_OUTPUT_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}
+
+HSAN_VERSION_INFO_XML=${HSAN_OUTPUT_DIR}/rootfs/config/conf/cfm/sysinfo.xml
+
+SOFTWARE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sdk_version | cut -d "\"" -f 2`
+PKG_RELEASE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sw_version | cut -d "\"" -f 2`
+VENDOR_ID=`cat ${HSAN_VERSION_INFO_XML} | grep vendor_id | cut -d "\"" -f 2`
+
+KERNEL=kernel.images
+if [[ $HI_CHIP_NAME =~ tiangong0|tiangong2 ]];then
+    KERNEL=hi_fip.bin
+fi
+
+cp ${HSAN_OUTPUT_DIR}/images/$KERNEL ${HI_CUR_DIR}
+cp ${HSAN_OUTPUT_DIR}/images/rootfs.${HI_ROOTFS_RW}.img ${HI_CUR_DIR}
+cp ${HSAN_OUTPUT_DIR}/images/fwk.jffs2 ${HI_CUR_DIR}
+
+#if [ $HI_CHIP_NAME == "luofu" ];then
+#    cp ${HSAN_OUTPUT_DIR}/images/hi_esbc.bin ${HI_CUR_DIR}
+#    cp ${HSAN_OUTPUT_DIR}/images/hi_uboot.bin ${HI_CUR_DIR}
+#elif [ $HI_CHIP_NAME == "emei" ];then
+#    cp ${HSAN_OUTPUT_DIR}/images/hi_uboot.bin ${HI_CUR_DIR}
+#    cp ${HSAN_OUTPUT_DIR}/images/fwk.jffs2 ${HI_CUR_DIR}
+#fi
+#CONFIG_ESBC_PARAM="-t 20000 ${SOFTWARE_VERSION} ./hi_esbc.bin"
+#CONFIG_UBOOT_PARAM="-t 20001 ${SOFTWARE_VERSION} ./hi_uboot.bin"
+
+lite=$(echo $HI_PRODUCT_CLASS | grep lite)
+if [ -z $lite ];then
+    ALIGN_FLAG="-a"
+else
+    ALIGN_FLAG=""
+fi
+
+SIGNATURE_KEY_PEM=./privatekey.pem
+CONFIG_KERNEL_PARAM="-t 20002 ${SOFTWARE_VERSION} ./$KERNEL"
+CONFIG_ROOTFS_PARAM="-t 20003 ${SOFTWARE_VERSION} ./rootfs.$HI_ROOTFS_RW.img"
+if [ -f fwk.jffs2 ];then
+    CONFIG_FWK_PARAM="-t 20006 ${SOFTWARE_VERSION} ./fwk.jffs2"
+fi
+CONFIG_INI_FILE="-t 30001 v1.0 ./config_${HI_CHIP_NAME}.ini"
+
+#if [ $HI_CHIP_NAME == "luofu" ];then
+#    ./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+#            ${CONFIG_ESBC_PARAM} ${CONFIG_UBOOT_PARAM} ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} \
+#            -o ./${HI_CHIP_NAME}_upg_all_img.bin -a
+#elif [ $HI_CHIP_NAME == "emei" ];then
+#    ./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+#            ${CONFIG_UBOOT_PARAM} ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} ${CONFIG_FWK_PARAM} \
+#            -o ./${HI_CHIP_NAME}_upg_all_img.bin -a
+#fi
+
+#./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+#            ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} -o ./${HI_CHIP_NAME}_upg_kernel_rootfs_img.bin -a
+
+#./hi_pkger -f ${VENDOR_ID} -z "test" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+#            -o ./${HI_CHIP_NAME}_version_info.bin -a
+
+./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+            -s -k ${SIGNATURE_KEY_PEM} ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} \
+            -o ./${HI_CHIP_NAME}_ker_fs_sign.bin ${ALIGN_FLAG}
+
+./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+            ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} ${CONFIG_FWK_PARAM} \
+            -o ./${HI_CHIP_NAME}_ker_fs_fwk.bin -a
+
+./hi_pkger -f ${VENDOR_ID} -z "ctc" -y "jffs2" -c ${HI_CHIP_NAME} -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+           ${CONFIG_INI_FILE} ${CONFIG_KERNEL_PARAM} ${CONFIG_ROOTFS_PARAM} ${CONFIG_FWK_PARAM} -o ./${HI_CHIP_NAME}_ker_fs_multi.bin -a
+
+./hi_multiupg_ini ./${HI_CHIP_NAME}_ker_fs_multi.bin ./${HI_CHIP_NAME}_ker_fs_multi.ini

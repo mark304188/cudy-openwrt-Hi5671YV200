@@ -1,0 +1,31 @@
+diff -urN a/system.c b/system.c
+--- a/system.c	2024-12-04 20:11:46.476764844 +0800
++++ b/system.c	2024-12-04 20:06:03.840256922 +0800
+@@ -46,6 +46,18 @@
+ 	VJSON_SUCCESS,
+ };
+ 
++#define MAX_BUF_SIZE 256
++static void timezone_sync(void)
++{
++	char cur_timezone[MAX_BUF_SIZE] = {0};
++	int ret = readlink("/tmp/localtime", cur_timezone, MAX_BUF_SIZE);
++	if (ret < 0 || ret >= MAX_BUF_SIZE) {
++		return;
++	}
++	setenv("TZ", cur_timezone, 1);
++	return;
++}
++
+ static const char *system_rootfs_type(void) {
+ 	const char proc_mounts[] = "/proc/self/mounts";
+ 	static char fstype[16] = { 0 };
+@@ -368,7 +380,7 @@
+ #endif
+ 
+ 	now = time(NULL);
+-
++	timezone_sync();
+ 	if (!(tm = localtime(&now)))
+ 		return UBUS_STATUS_UNKNOWN_ERROR;
+ 

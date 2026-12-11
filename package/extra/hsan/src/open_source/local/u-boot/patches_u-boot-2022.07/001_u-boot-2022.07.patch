@@ -1,0 +1,14 @@
+diff -Naur u-boot-2022.07/board/hisilicon/tiangong0/Kconfig tmp/board/hisilicon/tiangong0/Kconfig
+--- u-boot-2022.07/board/hisilicon/tiangong0/Kconfig	2024-05-10 10:08:41.046143385 +0800
++++ tmp/board/hisilicon/tiangong0/Kconfig	2024-05-10 10:08:40.994142259 +0800
+@@ -20,6 +20,10 @@
+ config SYS_CONFIG_NAME
+ 	default "tiangong0"
+ 
++config MULTIUPG
++	bool "multiupg"
++	default y
++	
+ config ACTIVE_STANDBY_BOOT
+ 	bool "active_standby_boot"
+ 	default y

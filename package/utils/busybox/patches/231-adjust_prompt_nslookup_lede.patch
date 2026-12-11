@@ -1,0 +1,37 @@
+--- a/networking/nslookup.c.orig	2025-06-19 14:32:05.061622595 +0800
++++ b/networking/nslookup.c	2025-06-19 15:02:35.932189256 +0800
+@@ -854,6 +854,7 @@ int nslookup_main(int argc UNUSED_PARAM,
+ 	unsigned types;
+ 	int rc;
+ 	int err;
++	int queries_count = 0;
+ 
+ 	INIT_G();
+ 
+@@ -994,11 +995,15 @@ int nslookup_main(int argc UNUSED_PARAM,
+ 				printf("Failures:\t%d\n\n", G.server[rc].failures);
+ 			}
+ #endif
++			queries_count += c;
++		
+ 			break;
+ //FIXME: we "break" even though some queries may still be not answered, and other servers may know them?
+ 		}
+ 		/* c = 0: timed out waiting for replies */
+ 		/* c < 0: error (message already printed) */
++		if (c < 0)
++ 			printf("*** Can't find %s: Parse error\n", G.server[rc].name);
+ 		rc++;
+ 		if (rc >= G.serv_count) {
+ //
+@@ -1024,6 +1029,10 @@ int nslookup_main(int argc UNUSED_PARAM,
+ 		}
+ 	}
+ 
++	if (queries_count == 0)
++		printf("*** Can't find. No answer\n");
++	
++
+ 	err = 0;
+ 	for (rc = 0; rc < G.query_count; rc++) {
+ 		if (G.query[rc].qlen) {

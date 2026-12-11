@@ -1,0 +1,1 @@
+add_subdirectory(Huawei_Secure_C_Library)

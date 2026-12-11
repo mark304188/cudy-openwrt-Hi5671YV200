@@ -1,0 +1,80 @@
+
+#
+HI_CURRENT_DIR	  =$(shell pwd)
+HI_INSTALL_DIR =$(HI_INSTALL_ROOTFS_DIR)
+HI_RAMFS_DIR = $(HI_INSTALL_RAMFS_DIR)
+HI_LNX_TOOLCHAINS_NAME := linx-llvm-binary-release
+#
+.PHONY:pkg_prebuild
+pkg_prebuild:
+	@echo "---------------toolchains prebuild------------------------"
+ifeq ($(HI_PRODUCT_ARCH), arm)
+ifeq ($(HI_TOOLCHAINS_NAME), arm-mix510-linux)
+	@tar -xf $(HI_TOOLCHAINS_DIR).tgz -C $(HI_TOOLCHAINS_PATH);
+	@tar -xf $(HI_TOOLCHAINS_DIR)/runtime_lib.tar.gz -C $(HI_TOOLCHAINS_DIR)
+	@cp  -rf $(HI_TOOLCHAINS_DIR)/arm-mix510-linux/* $(HI_TOOLCHAINS_DIR)/
+	@cp -rf $(HI_TOOLCHAINS_DIR)/../patch-arm-mix510-linux/* $(HI_TOOLCHAINS_DIR)/
+ifeq ($(HI_PRODUCT_CHIP_NAME), qishan)
+	@tar -xf $(HI_TOOLCHAINS_DIR)/runtime_lib/a55_softfp/lib.tgz
+	@rm -rf  $(HI_TOOLCHAINS_PATH)/lib/a55_softfp
+	@cp -drf $(HI_TOOLCHAINS_PATH)/lib/ld-musl-arm.so.1 $(HI_INSTALL_RAMFS_DIR)/lib
+else ifeq ($(HI_PRODUCT_CHIP_NAME),$(filter $(HI_PRODUCT_CHIP_NAME), tiangong2))
+	@tar -xf $(HI_TOOLCHAINS_DIR)/runtime_lib/a55_hard/lib.tgz
+	@rm -rf  $(HI_TOOLCHAINS_PATH)/lib/a55_hard
+	@cp -drf $(HI_TOOLCHAINS_PATH)/lib/ld-musl-armhf.so* $(HI_INSTALL_RAMFS_DIR)/lib
+else
+	@tar -xf $(HI_TOOLCHAINS_DIR)/runtime_lib/a9_soft/lib.tgz
+	@rm -rf  $(HI_TOOLCHAINS_PATH)/lib/a9_soft
+	@cp -drf $(HI_TOOLCHAINS_PATH)/lib/ld-musl-arm.so.1 $(HI_INSTALL_RAMFS_DIR)/lib
+endif
+	@find $(HI_TOOLCHAINS_PATH)/lib -name *.o | xargs rm -rf
+	@cp -drf $(HI_TOOLCHAINS_PATH)/lib/*  $(HI_INSTALL_ROOTFS_DIR)/lib
+	@cp -drf $(HI_TOOLCHAINS_PATH)/lib/libc.so  $(HI_INSTALL_RAMFS_DIR)/lib
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libstdc++.so* $(HI_INSTALL_LIB_PATH);
+else
+	@rm  -rf $(HI_TOOLCHAINS_DIR);
+	@tar -xf $(HI_TOOLCHAINS_DIR).tar.bz2 -C $(HI_TOOLCHAINS_PATH);
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libclang_rt.builtins_s.so $(HI_INSTALL_DIR)/usr/lib;
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libunwind* $(HI_INSTALL_DIR)/usr/lib;
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libclang_rt.builtins_s.so $(HI_RAMFS_DIR)/usr/lib;
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libunwind* $(HI_RAMFS_DIR)/usr/lib;
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libc++.so* $(HI_INSTALL_LIB_PATH);
+	@cp -rf $(HI_TOOLCHAINS_LIB_DIR)/libc++abi.so* $(HI_INSTALL_LIB_PATH);
+endif
+endif
+
+ifeq ($(HI_BUILD_PLAT_RISCV), y)
+ifeq ($(HI_PRODUCT_CPU), LinxCore170)
+	@tar -xf $(HI_LNX_TOOLCHAINS_NAME).tar.gz -C $(HI_TOOLCHAINS_PATH);
+endif
+endif
+
+ifeq ($(HI_BUILD_PLAT_2P5G_PHY), y)
+ifeq ($(HI_PRODUCT_CPU), LinxCore131)
+	@tar -xf hcc_riscv32_musl.tar.gz -C $(HI_TOOLCHAINS_PATH);
+endif
+endif
+
+ifeq ($(HI_BUILD_PLAT_HISAP), y)
+	@-tar -xf xtensa.tar.bz2 -C $(HI_TOOLCHAINS_PATH);
+endif
+ifeq ($(HI_BUILD_PLAT_ATF), y)
+	@tar -xf aarch64-mix410-linux.tar.bz2;
+	@cp  -rf aarch64-mix410-linux/aarch64-mix410-linux/* aarch64-mix410-linux/
+endif
+
+.PHONY:pkg_config
+pkg_config:
+
+.PHONY: pkg_build
+pkg_build:
+
+.PHONY:pkg_install
+pkg_install:
+
+.PHONY: pkg_clean
+pkg_clean:
+
+.PHONY:pkg_delete
+pkg_delete:
+	@rm -rf $(HI_TOOLCHAINS_DIR);

@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) HiSilicon (Shanghai) Technologies Co., Ltd. 2023-2024. All rights reserved.
+ * Description: emei ddr init common define
+ * Author: hsan
+ */
+#ifndef __HI_DDR_CONFIG_H__
+#define __HI_DDR_CONFIG_H__
+
+#cmakedefine DEFAULT_DDRFREQ ${DEFAULT_DDRFREQ}
+#cmakedefine DEFAULT_CPUFREQ ${DEFAULT_CPUFREQ}
+#cmakedefine CONFIG_DDR_DEBUG
+#cmakedefine CONFIG_CPU_DEBUG
+#cmakedefine CONFIG_DDR4
+
+#endif /* __HI_DDR_CONFIG_H__ */

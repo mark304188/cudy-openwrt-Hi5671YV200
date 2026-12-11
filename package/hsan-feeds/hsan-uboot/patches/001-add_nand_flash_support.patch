@@ -1,0 +1,56 @@
+Index: hsan-uboot/u-boot-2022.07/drivers/mtd/nand/raw/nand_ids_customize.c
+===================================================================
+--- hsan-uboot.orig/u-boot-2022.07/drivers/mtd/nand/raw/nand_ids_customize.c
++++ hsan-uboot/u-boot-2022.07/drivers/mtd/nand/raw/nand_ids_customize.c
+@@ -1,4 +1,50 @@
+-{"S34ML02G1",
++	{"F50L1G41LB",
++		{ .id = { 0xc8, 0x01, 0x7f, 0x7f, 0x7f} },
++		.pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		.options = 0, .id_len = 5, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},
++	{"F50L1G41LC",
++		{ .id = { 0x8c, 0x2c, 0x8c, 0x2c} },
++		.pagesize = SZ_2K, .chipsize = SZ_128, .erasesize = SZ_128K,
++		.options = 0, .id_len = 4, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),
++		.nand_flash_type = HI_SPI_NAND_E,
++		.read_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.write_addr_cycle = HI_NAND_ADDR_CYCLE_5_E,
++		.erase_addr_cycle = HI_NAND_ADDR_CYCLE_3_E,
++		.spi_nand_rw_cfg = {
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_READ_QUAD,
++			HI_SPI_NAND_STD_READ_DUMMY_NUM,
++			HI_SPI_NAND_QUADIN_QUADOUT_E,
++			HI_SPI_NAND_CMD_WRITE_QUAD,
++			HI_SPI_NAND_WRITE_DUMMY_NUM,
++			{0}
++		},
++		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.hi_protect_feature_reg = 0x0,
++		.hi_config_feature_reg = 0x0,
++		.hi_status_feature_reg = 0x0,
++		{0}
++	},			
++	{"S34ML02G1",
+ 		{ .id = {0x01, 0xDA, 0x90, 0x95, 0x44} },
+ 		  .pagesize = SZ_2K, .chipsize = SZ_256, .erasesize = SZ_128K,
+ 		  .options = 0, .id_len = 5, .oobsize = 64, NAND_ECC_INFO(8, SZ_1K),

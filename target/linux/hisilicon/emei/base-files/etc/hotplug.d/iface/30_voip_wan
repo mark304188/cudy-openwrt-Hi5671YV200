@@ -1,0 +1,65 @@
+#!/bin/sh
+
+source /lib/functions/network.sh
+
+VOIP_FILE=/tmp/voip_wan_ip_list
+save_face=
+save_addr=
+
+[ ! -e "$VOIP_FILE" ] && {
+    interface_name=$(uci get voice.interface_default.device)
+    [ -z "$interface_name"] && return
+    echo "$interface_name    0.0.0.0" > $VOIP_FILE
+}
+
+file_line=$(cat "$VOIP_FILE")
+voip_face=${file_line%% *}
+voip_addr=${file_line##* }
+
+[ -z "$voip_face" ] && return
+[ "$voip_face" =  "$INTERFACE" ] || return
+
+[ "$ACTION" = ifdown ] && {
+    ip route flush table voice
+
+    voip_pre_addr=$(ip rule | awk '/voice/' | cut -d ' ' -f 2)
+    [ -n "$voip_pre_addr" ] && {
+        ip rule del from $voip_pre_addr lookup voice
+    }
+
+    echo "$INTERFACE    0.0.0.0" > $VOIP_FILE
+    hi_ipc /home/cmd/voice/adpt/hi_adpt_cfg_wanip -v signalip 0.0.0.0 mediaip 0.0.0.0 ifmname $INTERFACE
+}
+
+[ "$ACTION" = ifup -o "$ACTION" = ifupdate ] && {
+    ipaddr=$(ip -4 addr show dev "$DEVICE" | awk '/inet / {print $2}' | cut -d/ -f1)
+    [ -z "$ipaddr" ] && return
+    [ -z "$voip_addr"  -o  "$ipaddr" =  "$voip_addr" ] && return
+
+    mask_addr=$(ifconfig "$DEVICE" | grep "$ipaddr" | awk '{print $4}' | cut -d':' -f2)
+    [ -z "$mask_addr" ] && return
+
+    network_get_subnet mask "$INTERFACE"
+    [ -z "$mask" ] && return
+    subnet_num="${mask#*/}"
+
+    network_get_gateway gateway "$INTERFACE"
+
+    subnet_addr="$(network_get_subnet_addr $ipaddr $mask_addr)"
+
+    ip route flush table voice
+    voip_pre_addr=$(ip rule | awk '/voice/' | cut -d ' ' -f 2)
+    [ -n "$voip_pre_addr" ] && {
+        ip rule del from $voip_pre_addr lookup voice
+    }
+
+    [ -n "$gateway" ] && {
+        ip route add default via $gateway dev $DEVICE proto static src $ipaddr metric 1024 table voice
+    }
+    ip route add blackhole default metric 8000 table voice
+    ip route add $subnet_addr/$subnet_num dev $DEVICE proto static scope link metric 1024 table voice
+    ip rule add from $ipaddr/32 table voice
+
+    echo "$INTERFACE    $ipaddr" > $VOIP_FILE
+    hi_ipc /home/cmd/voice/adpt/hi_adpt_cfg_wanip -v signalip $ipaddr mediaip $ipaddr ifmname $INTERFACE
+}

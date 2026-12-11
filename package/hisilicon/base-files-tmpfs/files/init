@@ -1,0 +1,55 @@
+#! /bin/sh
+
+mount -t proc  proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /dev
+mount -t tmpfs -o nodev,size=100m none /tmp
+mount -t tmpfs -o nodev,size=100m,mode=755 none /var
+
+mknod -m 777 /dev/console c 5 1
+mkdir -p /var/lock
+
+mdev -s
+echo /sbin/mdev > /proc/sys/kernel/hotplug
+
+insmod /lib/hisilicon/ko/hi_crg.ko
+insmod /lib/hisilicon/ko/ksecurec.ko
+insmod /lib/hisilicon/ko/hi_basic.ko
+insmod /lib/hisilicon/ko/hi_clk.ko
+insmod /lib/hisilicon/ko/hi_kreset.ko
+
+if [ -f /lib/hisilicon/ko/hi_sysctrl.ko ]; then
+	insmod /lib/hisilicon/ko/hi_sysctrl.ko
+fi
+
+if [ -f /lib/hisilicon/ko/hi_acp.ko ]; then
+	insmod /lib/hisilicon/ko/hi_acp.ko
+fi
+
+if [ -f /lib/hisilicon/ko/hi_wdg.ko ]; then
+	insmod /lib/hisilicon/ko/hi_wdg.ko
+fi
+if [ -f /lib/modules/$(uname -r)/dw_wdt.ko ]; then
+	insmod /lib/modules/$(uname -r)/dw_wdt.ko
+fi
+
+let "timeout=1000"
+until [ -c /dev/watchdog ]
+do
+	if [ $timeout -le 0 ]; then
+		exit
+	fi
+	timeout=`expr $timeout - 1`
+	usleep 1000
+done
+
+watchdog -T 30 -t 8 /dev/watchdog
+
+chip=`cat /sys/firmware/devicetree/base/compatible`
+chip=${chip#*,}
+[ -z $(echo $chip | grep ,) ] && chip=${chip#*-}
+if [ -f /etc/$chip ]; then
+	exec /etc/$chip
+else
+	exec /etc/chip
+fi

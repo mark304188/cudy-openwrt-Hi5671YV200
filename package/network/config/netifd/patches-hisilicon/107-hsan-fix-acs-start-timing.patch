@@ -1,0 +1,28 @@
+diff -urN netifd-2022-08-25-76d2d41b/device.c netifd-2022-08-25-76d2d41b_new/device.c
+--- netifd-2022-08-25-76d2d41b/device.c	2022-08-25 19:13:35.000000000 +0000
++++ netifd-2022-08-25-76d2d41b_new/device.c	2025-03-15 14:08:32.311375630 +0000
+@@ -139,6 +139,13 @@
+ 	}
+ }
+ 
++static void start_app_acs()
++{
++	int ret = system("./usr/bin/start_acs.sh");
++	if (ret)
++		netifd_log_message(L_WARNING, "Failed to start app_acs ret(%d)\n", ret);
++}
++
+ static int set_device_state(struct device *dev, bool state)
+ {
+ 	if (state) {
+@@ -784,6 +791,10 @@
+ 	if (!state)
+ 		dev->auth_status = false;
+ 	device_broadcast_event(dev, state ? DEV_EVENT_LINK_UP : DEV_EVENT_LINK_DOWN);
++
++	/* The loopback network interface must be in the up state before start the app_acs process. */
++	if (state && !strcmp(dev->ifname, "lo"))
++		start_app_acs();
+ }
+ 
+ void device_set_ifindex(struct device *dev, int ifindex)

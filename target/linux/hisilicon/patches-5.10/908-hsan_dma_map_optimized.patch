@@ -1,0 +1,68 @@
+diff -urN a/arch/arm/include/asm/io.h b/arch/arm/include/asm/io.h
+--- a/arch/arm/include/asm/io.h	2025-04-08 11:14:00.409184773 +0800
++++ b/arch/arm/include/asm/io.h	2025-04-08 11:16:12.418287226 +0800
+@@ -26,6 +26,26 @@
+ #include <asm/memory.h>
+ #include <asm-generic/pci_iomap.h>
+ 
++#ifdef CONFIG_HSAN
++static inline void hi_flush_cache_single(u32 vaddr)
++{
++	__asm__  __volatile__("mcr p15, 0, %0, c7, c10, 1 @ flush cache" : : "r"(vaddr));
++}
++ 
++static inline void hi_invalidate_cache_single(u32 vaddr)
++{
++	__asm__  __volatile__("mcr p15, 0, %0, c7, c6, 1 @ flush cache" : : "r"(vaddr));
++}
++ 
++static inline void hi_flush_invalidate_cache_single(u32 vaddr)
++{
++	__asm__  __volatile__("mcr p15, 0, %0, c7, c14, 1 @ flush & invalid cache" : : "r"(vaddr));
++}
++void hi_l2cache_flush_single(u32 paddr);
++void hi_l2cache_invalidate_single(u32 paddr);
++void hi_l2cache_flush_invalidate_single(u32 paddr);
++#endif
++
+ /*
+  * ISA I/O bus memory addresses are 1:1 with the physical address.
+  */
+diff -urN a/arch/arm/mm/cache-l2x0.c b/arch/arm/mm/cache-l2x0.c
+--- a/arch/arm/mm/cache-l2x0.c	2025-04-08 11:14:00.457185194 +0800
++++ b/arch/arm/mm/cache-l2x0.c	2025-04-08 11:17:30.278907916 +0800
+@@ -203,6 +203,34 @@
+ 	__l2c210_cache_sync(base);
+ }
+ 
++#ifdef CONFIG_HSAN
++ 
++void hi_l2cache_flush_single(u32 paddr)
++{
++	writel_relaxed(paddr, l2x0_base + L2X0_CLEAN_LINE_PA);
++	/* sync */
++	writel_relaxed(0, l2x0_base + L2X0_CACHE_SYNC);
++}
++EXPORT_SYMBOL(hi_l2cache_flush_single);
++ 
++void hi_l2cache_invalidate_single(u32 paddr)
++{
++	writel_relaxed(paddr, l2x0_base + L2X0_INV_LINE_PA);
++	/* sync */
++	writel_relaxed(0, l2x0_base + L2X0_CACHE_SYNC);
++}
++EXPORT_SYMBOL(hi_l2cache_invalidate_single);
++ 
++void hi_l2cache_flush_invalidate_single(u32 paddr)
++{
++	writel_relaxed(paddr, l2x0_base + L2X0_CLEAN_INV_LINE_PA);
++	/* sync */
++	writel_relaxed(0, l2x0_base + L2X0_CACHE_SYNC);
++}
++EXPORT_SYMBOL(hi_l2cache_flush_invalidate_single);
++ 
++#endif
++
+ static void l2c210_clean_range(unsigned long start, unsigned long end)
+ {
+ 	void __iomem *base = l2x0_base;

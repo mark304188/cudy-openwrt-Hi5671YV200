@@ -1,0 +1,110 @@
+#!/bin/sh /etc/rc.common
+# Copyright (C) 2006-2011 OpenWrt.org
+
+START=16
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export LD_LIBRARY_PATH=/lib:/lib/hisilicon/so:/usr/lib:/usr/lib/xtables
+export XTABLES_LIBDIR=/usr/lib:/usr/lib/xtables
+
+. /usr/share/libubox/jshn.sh
+
+sysctrl_init()
+{
+    echo "sysctl_conf start"
+    echo 3 > /proc/sys/kernel/panic
+    echo 0 > /proc/sys/net/ipv4/tcp_ecn
+    echo 86400 > /proc/sys/net/netfilter/nf_conntrack_tcp_timeout_established
+    echo 300 > /proc/sys/net/netfilter/nf_conntrack_udp_timeout_stream
+    echo 4 0 10 > /proc/hsan/lsw/queue/schedule
+    echo 4 1 10 > /proc/hsan/lsw/queue/schedule
+    echo 4 2 10 > /proc/hsan/lsw/queue/schedule
+    echo 4 3 10 > /proc/hsan/lsw/queue/schedule
+    echo 1048576 > /proc/sys/net/core/rmem_max
+    echo 1048576 > /proc/sys/net/core/wmem_max
+    echo 10 > /proc/sys/kernel/watchdog_thresh
+    echo 1 > /proc/sys/kernel/watchdog
+
+    if [ "$(cat /proc/device-tree/board_name)" = "ax3000_lite" ]; then
+        echo 12000 > /proc/sys/net/netfilter/nf_conntrack_max
+        echo 0 > /proc/sys/net/netfilter/nf_conntrack_events
+        echo 0 > /proc/sys/net/netfilter/nf_conntrack_sctp_timeout_shutdown_recd
+        echo 0 > /proc/sys/net/netfilter/nf_conntrack_sctp_timeout_shutdown_sent
+    fi
+
+    if [ "5000" != "" ]; then
+        echo 5000 > /proc/hsan/lsw/queue/buffer
+    fi
+
+    if [ -e /usr/bin/hi_fp ];then
+        hi_fp tp start
+    fi
+
+    echo "sysctl_conf end"
+}
+
+hsan_boot()
+{
+    # drop 1905 packets before boot complete
+    sysctrl_init
+    if [ ! -f /usr/local/factory/boardinfo ];then
+        hi_cfm board
+    fi
+}
+
+appm_modules_init()
+{
+    insmod /lib/hisilicon/ko/hi_kipc.ko
+    let "timeout=100"
+    until [ -c /dev/hi_ipc ]
+    do
+        if [ $timeout -le 0 ]; then
+            echo "ipc module init fail!!!!!!!!!!!!!!"
+            break
+        fi
+        timeout=`expr $timeout - 1`
+        usleep 100000
+    done
+
+    insmod /lib/hisilicon/ko/hi_kmsgcenter.ko
+    insmod /lib/hisilicon/ko/hi_netif.ko
+}
+
+appm_boot()
+{
+    if [ -f "/usr/local/factory/sysinfo" ]; then
+        appm_modules_init
+        hi_app start
+    else
+        echo "NOT SUPPORT"
+    fi
+
+    sync && echo 3 > /proc/sys/vm/drop_caches
+
+    if [ -z "$(pgrep hi_app)" ]; then
+        source /usr/bin/wifi_inner_init.sh
+        wifi_prepare
+    fi
+    echo > /sys/devices/platform/sysenv/boot_done
+}
+
+voice_boot()
+{
+    local output
+    output = $(hi_cfm get board.voice_num)
+    if [ $output == "0" ]; then
+        return
+    fi
+
+    local device_name
+    config_load voice
+    config_get device_name interface_default device
+    if [ -n "$device_name" ]; then
+        /usr/bin/voice_set_interface.sh "$device_name"
+    fi
+}
+
+start(){
+    hsan_boot
+    appm_boot
+    voice_boot
+}

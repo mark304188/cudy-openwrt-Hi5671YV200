@@ -1,0 +1,11 @@
+set(CMAKE_C_COMPILER ${CROSS_COMPILE_DIR}/host_bin/aarch64-linux-gnu-gcc)
+set(CMAKE_AR ${CROSS_COMPILE_DIR}/host_bin/aarch64-linux-gnu-ar)
+set(CMAKE_C_ARCHIVE_CREATE "<CMAKE_AR> cr <TARGET> <OBJECTS>")
+set(CMAKE_LINKER ${CROSS_COMPILE_DIR}/host_bin/aarch64-linux-gnu-ld)
+set(CMAKE_OBJ ${CROSS_COMPILE_DIR}/host_bin/aarch64-linux-gnu-objcopy)
+set(CMAKE_ASM_COMPILER ${CROSS_COMPILE_DIR}/host_bin/aarch64-linux-gnu-gcc)
+
+include_directories(${CROSS_COMPILE_DIR}/target/usr/include)
+include_directories(${CROSS_COMPILE_DIR}/target/usr/include/linux)
+include_directories(${CROSS_COMPILE_DIR}/aarch64-linux-musl/include/c++/10.3.0)
+include_directories(${CROSS_COMPILE_DIR}/aarch64-linux-gnu/include/c++/10.3.0/aarch64-linux-gnu)

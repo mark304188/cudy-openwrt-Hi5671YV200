@@ -1,0 +1,56 @@
+
+add_vap(){
+    if uci show wireless | grep -E "^\S" | awk -F'.' '{print $3}' | grep -E "^\S" | grep ifname | awk -F'=' '{print $2}' | grep -o "[^']*" | grep "$DEVICENAME">/dev/null; then
+        uci set system.led_wlan.dev="$DEVICENAME"
+        uci commit
+        service led restart
+    else
+        if echo $DEVICENAME | grep -E "^vap[0-7]{1}$" > /dev/null; then
+            uci set system.led_wlan.dev="vap0"
+            uci commit
+            service led restart
+        elif echo $DEVICENAME | grep -E "^vap[8-9]{1}$|^vap[1-9]{1}[0-9]{1,}$" > /dev/null; then
+            uci set system.led_wlan.dev="vap8"
+            uci commit
+            service led restart
+        fi
+    fi
+}
+
+if [ "$ACTION" = "add" ]; then
+    add_vap
+fi
+
+remove_vap(){
+    local wifi_config=$(uci show wireless | awk -F'.' '{print $3}' | grep -E "^\S" | grep ifname | awk -F'=' '{print $2}' | grep -o "[^']*")
+    local wifi_open=$(ifconfig | grep -E "^\S" | grep -o "$wifi_config*")
+    if [-z "$wifi_open"]; then
+        if ifconfig | grep vap8 >/dev/null; then
+            uci set system.led_wlan.dev="vap8"
+            uci commit
+            service led restart
+        elif ifconfig | grep vap0 >/dev/null; then
+            uci set system.led_wlan.dev="vap0"
+            uci commit
+            service led restart
+        fi
+    else  
+        for line in $(echo "$wifi_open"); do
+            if uci show wireless 2>/dev/null | awk -v target="$line" -F'.' 'BEGIN {OFS=FS} $2 == target {print}' | grep "radio1"; then
+                uci set system.led_wlan.dev="$line"
+                uci commit
+                service led restart
+                break
+            else
+                set_value=$(echo "$wifi_open" | awk 'NR==1 {print}')
+                uci set system.led_wlan.dev="$set_value"
+            fi
+        done
+        uci commit
+        service led restart
+    fi
+}
+
+if [ "$ACTION" = "remove" ]; then
+    remove_vap
+fi

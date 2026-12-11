@@ -1,0 +1,3 @@
+config rule 'rule'
+	option proto_rate '512'
+	option cpu_rate '15000'

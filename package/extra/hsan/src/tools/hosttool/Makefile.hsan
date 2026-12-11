@@ -1,0 +1,46 @@
+#############################################################
+#
+# 生成打包需要的各种工具（本地使用，非交叉编译）
+#
+#############################################################
+#
+include $(HI_SCRIPT_ENV_PATH)
+#
+HI_CURRENT_DIR =$(shell pwd)
+HI_VERSION_DIR =$(HI_CURRENT_DIR)
+HI_TOOLS=
+HI_TOOLS+=$(HI_CURRENT_DIR)/hi_makeimage
+HI_TOOLS+=$(HI_CURRENT_DIR)/hi_shardingimage
+HI_TOOLS+=$(HI_CURRENT_DIR)/hi_multi_upg_package
+
+#
+.PHONY:pkg_prebuild
+pkg_prebuild:
+
+.PHONY:pkg_config
+pkg_config:
+
+.PHONY: pkg_build
+pkg_build:
+	@make -C $(HI_VERSION_DIR)
+	@make -C $(HI_VERSION_DIR) install
+	@for subdir in $(HI_TOOLS); do \
+			if [ -f $$subdir/Makefile ] ; then \
+				make -C $$subdir || exit 1; \
+			fi;\
+	done;
+
+.PHONY:pkg_install
+pkg_install:
+
+.PHONY: pkg_clean
+pkg_clean:
+	@make -C $(HI_VERSION_DIR) clean
+	@for subdir in $(HI_TOOLS); do \
+			if [ -f $$subdir/Makefile ] ; then \
+				make clean -C $$subdir  || exit 1; \
+			fi;\
+	done;
+
+.PHONY:pkg_delete
+pkg_delete:

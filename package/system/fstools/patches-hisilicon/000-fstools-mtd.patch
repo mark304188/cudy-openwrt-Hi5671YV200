@@ -1,0 +1,21 @@
+Index: fstools-2022-06-02-93369be0/libfstools/mtd.c
+===================================================================
+--- fstools-2022-06-02-93369be0.orig/libfstools/mtd.c
++++ fstools-2022-06-02-93369be0/libfstools/mtd.c
+@@ -217,15 +217,7 @@ static int mtd_volume_identify(struct vo
+ 		return FS_DEADCODE;
+ 	}
+ 
+-	if (__be16_to_cpu(deadc0de) == 0x1985 ||
+-	    __be16_to_cpu(deadc0de >> 16) == 0x1985)
+-		return FS_JFFS2;
+-
+-	if (v->type == UBIVOLUME && deadc0de == 0xffffffff) {
+-		return FS_JFFS2;
+-	}
+-
+-	return FS_NONE;
++	return FS_JFFS2;
+ }
+ 
+ static int mtd_volume_erase(struct volume *v, int offset, int len)

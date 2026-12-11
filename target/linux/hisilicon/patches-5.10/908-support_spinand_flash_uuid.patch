@@ -1,0 +1,43 @@
+--- a/kernel/sysctl.c
++++ b/kernel/sysctl.c
+@@ -1195,6 +1195,21 @@ static int sysrq_sysctl_handler(struct c
+ }
+ #endif
+ 
++unsigned char flash_uuid[129];
++
++int flash_uuid_init(unsigned char *uuid, int len)
++{
++	int max_len = sizeof(flash_uuid);
++
++	if (len > max_len)
++		len = max_len;
++
++	memset(flash_uuid, 0, sizeof(flash_uuid));
++	memcpy(flash_uuid, uuid, len);
++
++	return 0;
++}
++
+ static int __do_proc_doulongvec_minmax(void *data, struct ctl_table *table,
+ 		int write, void *buffer, size_t *lenp, loff_t *ppos,
+ 		unsigned long convmul, unsigned long convdiv)
+@@ -3444,6 +3459,13 @@ static struct ctl_table debug_table[] =
+ };
+ 
+ static struct ctl_table dev_table[] = {
++	{
++		.procname	= "flash_uuid",
++		.data		= flash_uuid,
++		.maxlen 	= sizeof(flash_uuid),
++		.mode		= 0444,
++		.proc_handler	= proc_dostring,
++	},
+ 	{ }
+ };
+ 
+@@ -3500,3 +3522,4 @@ EXPORT_SYMBOL(proc_dostring);
+ EXPORT_SYMBOL(proc_doulongvec_minmax);
+ EXPORT_SYMBOL(proc_doulongvec_ms_jiffies_minmax);
+ EXPORT_SYMBOL(proc_do_large_bitmap);
++EXPORT_SYMBOL(flash_uuid_init);

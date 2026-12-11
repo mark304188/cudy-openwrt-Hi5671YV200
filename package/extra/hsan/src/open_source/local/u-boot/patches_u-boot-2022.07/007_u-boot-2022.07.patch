@@ -1,0 +1,72 @@
+diff -Naur u-boot-2022.07/arch/arm/Kconfig tmp/arch/arm/Kconfig
+--- u-boot-2022.07/arch/arm/Kconfig	2024-07-31 13:53:58.561322605 +0800
++++ tmp/arch/arm/Kconfig	2024-07-31 13:53:58.554322614 +0800
+@@ -2135,6 +2135,14 @@
+ 	  help
+ 	  Support for jiuzhai platform.
+ 
++config TARGET_TIANHE
++	bool "hisilicon tianhe soc target"
++	select ARM64
++	select USB_GADGET if USB
++	select SYSCON
++	  help
++	  Support for tianhe platform.
++
+ config TARGET_TIANGONG2
+ 	bool "hisilicon tiangong2 soc target"
+ 	select ARM64
+@@ -2431,6 +2439,7 @@
+ source "board/hisilicon/tiangong2/Kconfig"
+ source "board/hisilicon/tiangong1/Kconfig"
+ source "board/hisilicon/tiangong0/Kconfig"
++source "board/hisilicon/tianhe/Kconfig"
+ #CONFIG_HSAN:END
+ 
+ endmenu
+diff -Naur u-boot-2022.07/board/hisilicon/tianhe/Kconfig tmp/board/hisilicon/tianhe/Kconfig
+--- u-boot-2022.07/board/hisilicon/tianhe/Kconfig	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tianhe/Kconfig	2024-07-31 13:53:58.555322613 +0800
+@@ -0,0 +1,35 @@
++if TARGET_TIANHE
++
++config HSAN
++	bool "CONFIG_HSAN macro"
++	default y
++
++config DDR_INIT
++	bool "CONFIG_DDR_INIT macro"
++	default n
++
++config CHIP_TIANHE
++	bool "CONFIG_CHIP_TIANHE macro"
++	default y
++
++config SYS_VENDOR
++	default "hisilicon"
++
++config SYS_BOARD
++	default "tianhe"
++
++config SYS_SOC
++	default "tianhe"
++
++config SYS_CONFIG_NAME
++	default "tianhe"
++
++config MULTIUPG
++	bool "multiupg"
++	default n
++
++config ACTIVE_STANDBY_BOOT
++	bool "active_standby_boot"
++	default n
++
++endif
+diff -Naur u-boot-2022.07/board/hisilicon/tianhe/Makefile tmp/board/hisilicon/tianhe/Makefile
+--- u-boot-2022.07/board/hisilicon/tianhe/Makefile	1970-01-01 08:00:00.000000000 +0800
++++ tmp/board/hisilicon/tianhe/Makefile	2024-07-31 13:53:58.555322613 +0800
+@@ -0,0 +1,2 @@
++#CC
++obj- += dummy.o
+\ No newline at end of file

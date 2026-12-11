@@ -1,0 +1,185 @@
+#!/bin/sh /etc/rc.common
+# Copyright (C) 2006-2011 OpenWrt.org
+
+USE_PROCD=1
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export LD_LIBRARY_PATH=/lib:/lib/hisilicon/so:/usr/lib:/usr/lib/xtables
+export XTABLES_LIBDIR=/usr/lib:/usr/lib/xtables
+
+. /usr/share/libubox/jshn.sh
+
+SET_WEB_INFO_RES="1"  # 0: fail   1: success
+
+mesh_set()
+{
+    local mesh_switch mesh_mode
+
+    config_get mesh_switch easymesh_default mesh_switch
+    config_get mesh_mode easymesh_default mesh_mode
+
+    if [ "$mesh_switch" != "$last_mesh_switch" ]|| [ "$mesh_mode" != "$last_mesh_mode" ]; then
+        mesh_data="{\"mesh_switch\": $mesh_switch, \"mesh_mode\": $mesh_mode}"
+        /bin/ubus call em.web_info set "$mesh_data"
+        if [ $? -ne 0 ]; then
+            SET_WEB_INFO_RES="0"
+        fi
+    fi
+}
+
+networking_set()
+{
+    local mesh_band mesh_mode wps_type_select ap_bssid
+
+    config_get mesh_mode easymesh_default mesh_mode
+    config_get wps_type_select easymesh_default wps_type_select
+    config_get ap_bssid easymesh_default ap_bssid
+    config_get mesh_band easymesh_default mesh_band
+
+    if [ "$mesh_mode" == "1" ] || [ "$mesh_mode" == "2" ]; then
+        networking_data="{\"mesh_band\": $mesh_band , \"wps_type_select\": 2, \"ap_bssid\": \"\"}"
+        /bin/ubus call em.trigger_wps set "$networking_data" > /dev/ttyS0
+    elif [ "$wps_type_select" == "0" ] && [ "$mesh_mode" == "0" ]; then
+        networking_data="{\"mesh_band\": $mesh_band , \"wps_type_select\": 0, \"ap_bssid\": \"\"}"
+        /bin/ubus call em.trigger_wps set "$networking_data" > /dev/ttyS0
+    elif [ "$wps_type_select" == "1" ] && [ "$mesh_mode" == "0" ]; then
+        networking_data="{\"mesh_band\": $mesh_band , \"wps_type_select\": 1, \"ap_bssid\": \"$ap_bssid\"}"
+        /bin/ubus call em.trigger_wps set "$networking_data" > /dev/ttyS0
+    fi
+}
+backhaul_set()
+{
+    local bh_band bh_hidden bh_ssid bh_key
+
+    config_get bh_band easymesh_default should_send_bh
+    config_get bh_hidden easymesh_default bh_hidden
+    config_get bh_ssid easymesh_default bh_ssid
+    config_get bh_key easymesh_default bh_key
+
+    if [ "$bh_band" != "$last_bh_band" ] || [ "$bh_hidden" != "$last_bh_hidden" ]|| [ "$bh_ssid" != "$last_bh_ssid" ] || [ "$bh_key" != "$last_bh_key" ]; then
+        bh_data="{\"should_send_bh\": $bh_band, \"bh_authmode\": 32, \"bh_hidden\": $bh_hidden, \"bh_ssid\": \"$bh_ssid\", \"bh_key\": \"$bh_key\"}"
+        /bin/ubus call em.ctrl_basic set "$bh_data"
+    fi
+}
+
+roaming_policy_set()
+{
+    local low_rssi_2g low_rssi_5g roaming_mode
+    local positive_low_rssi_2g positive_low_rssi_5g
+
+    config_get low_rssi_2g easymesh_default low_rssi_2g
+    config_get low_rssi_5g easymesh_default low_rssi_5g
+    config_get roaming_mode easymesh_default roaming_mode
+
+    positive_low_rssi_2g=$(( -$low_rssi_2g ))
+    positive_low_rssi_5g=$(( -$low_rssi_5g ))
+
+    if [ "$low_rssi_2g" != "$last_low_rssi_2g" ] || [ "$low_rssi_5g" != "$last_low_rssi_5g" ]|| [ "$roaming_mode" != "$last_roaming_mode" ]; then
+        roaming_policy="{\"low_rssi_2g\": $positive_low_rssi_2g, \"low_rssi_5g\": $positive_low_rssi_5g, \"channel_threshold\": 0, \"roaming_mode\": $roaming_mode}"
+        /bin/ubus call em.steering_cfg set "$roaming_policy"
+    fi
+}
+
+roaming_addr_set()
+{
+    local mandate_roam_sta mandate_roam_bss
+
+    config_get mandate_roam_sta easymesh_default mandate_roam_sta
+    config_get mandate_roam_bss easymesh_default mandate_roam_bss
+
+    if [ "$mandate_roam_sta" != "$last_mandate_roam_sta" ] || [ "$mandate_roam_bss" != "$last_mandate_roam_bss" ]; then
+        roaming_addr="{\"mandate_roam_sta\": \"$mandate_roam_sta\", \"mandate_roam_bss\": \"$mandate_roam_bss\"}"
+        /bin/ubus call em.mandate_steering set "$roaming_addr"
+    fi
+}
+
+get_config_value() {
+    local last_mesh_switch
+    local last_mesh_mode
+    local last_mesh_band
+    local last_wps_type_select
+    local last_ap_bssid
+    local last_bh_band
+    local last_bh_hidden
+    local last_bh_ssid
+    local last_bh_key
+    local last_low_rssi_2g
+    local last_low_rssi_5g
+    local last_roaming_mode
+    local last_mandate_roam_sta
+    local last_mandate_roam_bss
+
+
+    config_get last_mesh_switch easymesh_default mesh_switch
+    config_get last_mesh_mode easymesh_default mesh_mode
+    config_get last_mesh_band  easymesh_default mesh_band
+    config_get last_wps_type_select easymesh_default wps_type_select
+    config_get last_ap_bssid easymesh_default ap_bssid
+    config_get last_bh_band easymesh_default should_send_bh
+    config_get last_bh_hidden easymesh_default bh_hidden
+    config_get last_bh_ssid easymesh_default bh_ssid
+    config_get last_bh_key easymesh_default bh_key
+    config_get last_low_rssi_2g easymesh_default low_rssi_2g
+    config_get last_low_rssi_5g easymesh_default low_rssi_5g
+    config_get last_roaming_mode easymesh_default roaming_mode
+    config_get last_mandate_roam_sta easymesh_default mandate_roam_sta
+    config_get last_mandate_roam_bss easymesh_default mandate_roam_bss
+
+    if [ "$SET_WEB_INFO_RES" == "0" ]; then
+        last_mesh_switch=0
+    fi
+
+    echo "export last_mesh_switch=$last_mesh_switch" > /var/run/easymesh_global_value.txt
+    echo "export last_mesh_mode=$last_mesh_mode" >> /var/run/easymesh_global_value.txt
+    echo "export last_mesh_band=$last_mesh_band" >> /var/run/easymesh_global_value.txt
+    echo "export last_wps_type_select=$last_wps_type_select" >> /var/run/easymesh_global_value.txt
+    echo "export last_ap_bssid=$last_ap_bssid" >> /var/run/easymesh_global_value.txt
+    echo "export last_bh_band=$last_bh_band" >> /var/run/easymesh_global_value.txt
+    echo "export last_bh_hidden=$last_bh_hidden" >> /var/run/easymesh_global_value.txt
+    echo "export last_bh_ssid=$last_bh_ssid" >> /var/run/easymesh_global_value.txt
+    echo "export last_bh_key=$last_bh_key" >> /var/run/easymesh_global_value.txt
+    echo "export last_low_rssi_2g=$last_low_rssi_2g" >> /var/run/easymesh_global_value.txt
+    echo "export last_low_rssi_5g=$last_low_rssi_5g" >> /var/run/easymesh_global_value.txt
+    echo "export last_roaming_mode=$last_roaming_mode" >> /var/run/easymesh_global_value.txt
+    echo "export last_mandate_roam_sta=$last_mandate_roam_sta" >> /var/run/easymesh_global_value.txt
+    echo "export last_mandate_roam_bss=$last_mandate_roam_bss" >> /var/run/easymesh_global_value.txt
+}
+
+reload_service() {
+    config_load easymesh
+
+    if [ "$1" == "networking" ]; then
+        networking_set
+    else
+        source /var/run/easymesh_global_value.txt
+        mesh_set
+        backhaul_set
+        roaming_policy_set
+        roaming_addr_set
+        get_config_value
+    fi
+}
+
+service_triggers() {
+    config_load easymesh
+    get_config_value
+    procd_add_config_trigger "config.change" "easymesh" /etc/init.d/hsan_easymesh reload
+}
+
+start_service() {
+    procd_open_instance
+    procd_set_param command /usr/bin/easymesh_mgtd -d
+	procd_close_instance
+}
+
+stop_service() {
+    kill -9 $(ps | grep 'easymesh-controller' | grep -v 'grep' | awk '{print $1}')
+    kill -9 $(ps | grep 'easymesh-agent' | grep -v 'grep' | awk '{print $1}')
+    kill -9 $(ps | grep 'easymesh_mgtd' | grep -v 'grep' | awk '{print $1}')
+    kill -9 $(ps | grep 'easymesh_cssd' | grep -v 'grep' | awk '{print $1}')
+    uci delete wireless.em_bh_2g_ap
+    uci delete wireless.em_bh_2g_sta
+    uci delete wireless.em_bh_5g_ap
+    uci delete wireless.em_bh_5g_sta
+    uci commit wireless
+    /sbin/wifi up
+}

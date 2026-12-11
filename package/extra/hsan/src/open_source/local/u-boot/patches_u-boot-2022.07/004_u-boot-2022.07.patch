@@ -1,0 +1,12 @@
+diff -Naur u-boot-2022.07/scripts/Makefile.autoconf tmp/scripts/Makefile.autoconf
+--- u-boot-2022.07/scripts/Makefile.autoconf	2024-06-11 16:32:01.958237946 +0800
++++ tmp/scripts/Makefile.autoconf	2024-06-11 16:32:01.950237903 +0800
+@@ -119,7 +119,7 @@
+ 	done;								\
+ 	echo \#define CONFIG_BOARDDIR board/$(if $(VENDOR),$(VENDOR)/)$(BOARD);\
+ 	echo \#include \<config_uncmd_spl.h\>;				\
+-	echo \#include \<$(CONFIG_UBOOT_DRV_DIR)/uboot/arch/arm/$(BOARD)/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
++	echo \#include \<$(CONFIG_UBOOT_PROJECT_DIR)/$(CONFIG_SYS_CONFIG_NAME).h\>;		\
+ 	echo \#include \<asm/config.h\>;				\
+ 	echo \#include \<linux/kconfig.h\>;				\
+ 	echo \#include \<config_fallbacks.h\>;)

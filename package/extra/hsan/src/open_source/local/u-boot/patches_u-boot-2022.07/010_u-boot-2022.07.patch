@@ -1,0 +1,33 @@
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_base.c tmp/drivers/mtd/nand/raw/nand_base.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_base.c	2024-10-29 16:30:42.810187963 +0800
++++ tmp/drivers/mtd/nand/raw/nand_base.c	2024-10-29 16:30:42.786187549 +0800
+@@ -4404,6 +4404,7 @@
+ 		hi_chip->spec.protect_feature_reg = type->hi_protect_feature_reg;
+ 		hi_chip->spec.config_feature_reg = type->hi_config_feature_reg;
+ 		hi_chip->spec.status_feature_reg = type->hi_status_feature_reg;
++		hi_chip->spec.unique_id_if = type->unique_id_if;
+ 		hi_chip->name = type->name;
+ 		hi_chip->nand_flash_type = type->nand_flash_type;
+ #endif
+diff -Naur u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c tmp/drivers/mtd/nand/raw/nand_ids.c
+--- u-boot-2022.07/drivers/mtd/nand/raw/nand_ids.c	2024-10-29 16:30:42.902189545 +0800
++++ tmp/drivers/mtd/nand/raw/nand_ids.c	2024-10-29 16:30:42.786187549 +0800
+@@ -334,6 +334,7 @@
+ 			{0}
+ 		},
+ 		.hi_options = HI_NAND_INNER_ECC_DIS,
++		.unique_id_if = HI_SPI_NAND_READ_UID_IF_OTP,
+ 		.hi_protect_feature_reg = 0x0,
+ 		.hi_config_feature_reg = 0x1,
+ 		.hi_status_feature_reg = 0x0,
+diff -Naur u-boot-2022.07/include/linux/mtd/rawnand.h tmp/include/linux/mtd/rawnand.h
+--- u-boot-2022.07/include/linux/mtd/rawnand.h	2024-10-29 16:30:42.810187963 +0800
++++ tmp/include/linux/mtd/rawnand.h	2024-10-29 16:30:42.786187549 +0800
+@@ -1114,6 +1114,7 @@
+ 	char erase_addr_cycle;
+ 	struct hi_spi_nand_rw_cfg_s spi_nand_rw_cfg;
+ 	unsigned int hi_options; /* bit[0]: HI_NAND_INNER_ECC_EN */
++	uint8_t unique_id_if;
+ 	uint8_t hi_protect_feature_reg; /* feature reg:0xA0 */
+ 	uint8_t hi_config_feature_reg; /* feature reg:0xB0 */
+ 	uint8_t hi_status_feature_reg; /* feature reg:0xC0 */

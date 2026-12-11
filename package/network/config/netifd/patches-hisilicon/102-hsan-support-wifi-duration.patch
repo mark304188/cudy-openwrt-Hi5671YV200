@@ -1,0 +1,236 @@
+diff -urN a/config.c b/config.c
+--- a/config.c	2025-03-01 19:56:51.551490614 +0800
++++ b/config.c	2025-03-01 20:12:29.481515591 +0800
+@@ -784,3 +784,12 @@
+ 
+ 	return ret;
+ }
++
++void wireless_interface_disable(const char *ifname, const char *section)
++{
++    char option[NETIFD_MAX_UCI_OPTION_LEN] = {0};
++
++	snprintf(option, sizeof(option), "uci set wireless.%s.disabled=\'1\';uci commit wireless", section);
++	system(option);
++	system_if_flags(ifname, 0, IFF_UP);
++}
+diff -urN a/config.h b/config.h
+--- a/config.h	2025-03-01 19:56:51.551490614 +0800
++++ b/config.h	2025-03-01 20:10:23.261236313 +0800
+@@ -17,9 +17,13 @@
+ #include <libubox/blobmsg.h>
+ #include <uci_blob.h>
+ 
++#define NETIFD_MAX_UCI_OPTION_LEN    256
++
+ extern bool config_init;
+ 
+ int config_init_all(void);
+ struct ether_addr *config_get_default_macaddr(const char *ifname);
++void wireless_interface_disable(const char *ifname, const char *section);
++int system_if_flags(const char *ifname, unsigned add, unsigned rem);
+ 
+ #endif
+diff -urN a/system-linux.c b/system-linux.c
+--- a/system-linux.c	2025-03-01 19:56:51.551490614 +0800
++++ b/system-linux.c	2025-03-01 20:10:23.261236313 +0800
+@@ -1045,7 +1045,7 @@
+ 		return 0;
+ }
+ 
+-static int system_if_flags(const char *ifname, unsigned add, unsigned rem)
++int system_if_flags(const char *ifname, unsigned add, unsigned rem)
+ {
+ 	struct ifreq ifr;
+ 
+diff -urN a/wireless.c b/wireless.c
+--- a/wireless.c	2025-03-01 19:56:51.551490614 +0800
++++ b/wireless.c	2025-03-03 22:39:16.248621421 +0800
+@@ -31,6 +31,7 @@
+ #include "wireless.h"
+ #include "handler.h"
+ #include "ubus.h"
++#include "config.h"
+ 
+ #define WIRELESS_SETUP_RETRY	3
+ 
+@@ -65,6 +66,7 @@
+ 	VIF_ATTR_ISOLATE,
+ 	VIF_ATTR_MODE,
+ 	VIF_ATTR_PROXYARP,
++	VIF_ATTR_DURATION,
+ 	__VIF_ATTR_MAX,
+ };
+ 
+@@ -74,6 +76,7 @@
+ 	[VIF_ATTR_ISOLATE] = { .name = "isolate", .type = BLOBMSG_TYPE_BOOL },
+ 	[VIF_ATTR_MODE] = { .name = "mode", .type = BLOBMSG_TYPE_STRING },
+ 	[VIF_ATTR_PROXYARP] = { .name = "proxy_arp", .type = BLOBMSG_TYPE_BOOL },
++	[VIF_ATTR_DURATION] = { .name = "duration_time", .type = BLOBMSG_TYPE_INT32 },
+ };
+ 
+ static const struct uci_blob_param_list vif_param = {
+@@ -328,6 +331,7 @@
+ 	if (!ifname)
+ 		ifname = vif->ifname;
+ 
++    netifd_log_message(L_NOTICE, "Wireless interface link handle, section %s, ifname %s, state %d.\n", vif->section, ifname, up);
+ 	if (up) {
+ 		struct device *dev = __device_get(ifname, 2, false);
+ 
+@@ -338,6 +342,16 @@
+ 			dev->wireless_ap = vif->ap_mode;
+ 			dev->bpdu_filter = dev->wireless_ap;
+ 		}
++		if (vif->duration > 0) {
++			vif->loop_times = 0;
++			uloop_timeout_set(&vif->guest, 60 * 1000); /* 毫秒级定时器，每分钟重启定时器 */
++			netifd_log_message(L_NOTICE, "Wireless interface duration timer started, duration_time %d.\n", vif->duration);
++		}
++	} else {
++		if (vif->guest.pending) {
++			netifd_log_message(L_NOTICE, "Wireless interface duration timer canceled, loop_times %d.\n", vif->loop_times);
++			uloop_timeout_cancel(&vif->guest);
++		}
+ 	}
+ 
+ 	blobmsg_for_each_attr(cur, vif->network, rem) {
+@@ -798,6 +812,7 @@
+ 	struct blob_attr *cur;
+ 
+ 	vif->network = NULL;
++	vif->duration = 0;
+ 	blobmsg_parse(vif_policy, __VIF_ATTR_MAX, tb, blob_data(vif->config), blob_len(vif->config));
+ 
+ 	if ((cur = tb[VIF_ATTR_NETWORK]))
+@@ -811,6 +826,11 @@
+ 
+ 	cur = tb[VIF_ATTR_PROXYARP];
+ 	vif->proxyarp = vif->ap_mode && cur && blobmsg_get_bool(cur);
++
++	cur = tb[VIF_ATTR_DURATION];
++	if (cur) {
++		vif->duration = blobmsg_get_u32(cur);
++	}
+ }
+ 
+ /* vlist update call for wireless interface list */
+@@ -821,6 +841,7 @@
+ 	struct wireless_interface *vif_old = container_of(node_old, struct wireless_interface, node);
+ 	struct wireless_interface *vif_new = container_of(node_new, struct wireless_interface, node);
+ 	struct wireless_device *wdev;
++	bool expired = false;
+ 
+ 	if (vif_old)
+ 		wdev = vif_old->wdev;
+@@ -835,25 +856,30 @@
+ 			return;
+ 		}
+ 
+-		D(WIRELESS, "Update wireless interface %s on device %s\n", vif_new->name, wdev->name);
++		netifd_log_message(L_NOTICE, "Update wireless interface %s on device %s\n", vif_new->name, wdev->name);
+ 		wireless_interface_handle_link(vif_old, NULL, false);
+ 		free(vif_old->config);
+ 		vif_old->config = blob_memdup(vif_new->config);
+ 		wireless_interface_init_config(vif_old);
+ 		free(vif_new);
+ 	} else if (vif_new) {
+-		D(WIRELESS, "Create new wireless interface %s on device %s\n", vif_new->name, wdev->name);
++		netifd_log_message(L_NOTICE, "Create new wireless interface %s on device %s\n", vif_new->name, wdev->name);
+ 		vif_new->section = strdup(vif_new->section);
+ 		vif_new->config = blob_memdup(vif_new->config);
+ 		wireless_interface_init_config(vif_new);
+ 	} else if (vif_old) {
+-		D(WIRELESS, "Delete wireless interface %s on device %s\n", vif_old->name, wdev->name);
++		netifd_log_message(L_NOTICE, "Delete wireless interface %s on device %s\n", vif_old->name, wdev->name);
++		expired = vif_old->expired;
+ 		wireless_interface_handle_link(vif_old, NULL, false);
+ 		free((void *) vif_old->section);
+ 		free(vif_old->config);
+ 		free(vif_old);
+ 	}
+ 
++	if (expired) {
++		netifd_log_message(L_NOTICE, "The interface is expired, no need to change state.\n");
++		return;
++	}
+ 	wdev_set_config_state(wdev, IFC_RELOAD);
+ }
+ 
+@@ -1154,6 +1180,29 @@
+ 	blobmsg_close_table(b, i);
+ }
+ 
++/* timeout callback to process guest network */
++static void wireless_interface_duration_timeout(struct uloop_timeout *timeout)
++{
++	struct wireless_interface *vif = container_of(timeout, struct wireless_interface, guest);
++	if (vif == NULL) {
++		netifd_log_message(L_NOTICE, "Wireless interface duration timeout but the interface does not exist.\n");
++		return;
++	}
++	vif->loop_times++;
++	if (vif->loop_times >= vif->duration) {
++		struct wireless_device *wdev = vif->wdev;
++		netifd_log_message(L_NOTICE, "Wireless interface duration timeout, disable the interface %s.\n", vif->section);
++		vif->expired = true;
++		wireless_interface_disable(vif->ifname, vif->section);
++		if (wdev != NULL) {
++			vlist_delete(&wdev->interfaces, &vif->node);
++		}
++		return;
++	}
++	/* 毫秒级定时器，每分钟重启定时器 */
++	uloop_timeout_set(&vif->guest, 60 * 1000);
++}
++
+ /* create a wireless interface object. Called by config */
+ struct wireless_interface* wireless_interface_create(struct wireless_device *wdev, struct blob_attr *data, const char *section)
+ {
+@@ -1162,6 +1211,7 @@
+ 	struct blob_attr *cur;
+ 	char *name_buf;
+ 	char name[8];
++	int duration = 0;
+ 
+ 	blobmsg_parse(vif_policy, __VIF_ATTR_MAX, tb, blob_data(data), blob_len(data));
+ 
+@@ -1169,6 +1219,12 @@
+ 	if (cur && blobmsg_get_bool(cur))
+ 		return NULL;
+ 
++    /* 获取VAP持续时间 */
++	cur = tb[VIF_ATTR_DURATION];
++	if (cur) {
++		duration = blobmsg_get_u32(cur);
++	}
++
+ 	sprintf(name, "%d", wdev->vif_idx++);
+ 
+ 	vif = calloc_a(sizeof(*vif),
+@@ -1178,6 +1234,11 @@
+ 	vif->config = data;
+ 	vif->section = section;
+ 	vif->isolate = false;
++	vif->duration = duration;
++	vif->expired = false;
++	vif->guest.cb = wireless_interface_duration_timeout;
++
++	netifd_log_message(L_NOTICE, "Wireless interface '%s' is created, duration=%d.\n", section, duration);
+ 
+ 	vlist_add(&wdev->interfaces, &vif->node, vif->name);
+ 
+diff -urN a/wireless.h b/wireless.h
+--- a/wireless.h	2025-03-01 19:56:51.551490614 +0800
++++ b/wireless.h	2025-03-03 22:35:48.477942293 +0800
+@@ -88,6 +88,10 @@
+ 
+ 	const char *ifname;
+ 	struct blob_attr *network;
++	struct uloop_timeout guest;
++	int duration;
++	int loop_times;
++	bool expired;
+ 	bool proxyarp;
+ 	bool isolate;
+ 	bool ap_mode;

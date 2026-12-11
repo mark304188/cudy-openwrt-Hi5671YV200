@@ -1,0 +1,35 @@
+if TARGET_EMEI
+
+config HSAN
+	bool "CONFIG_HSAN macro"
+	default y
+
+config CHIP_EMEI
+	bool "CONFIG_CHIP_EMEI macro"
+	default y
+
+config DDR_INIT
+	bool "CONFIG_DDR_INIT macro"
+	default y
+
+config SYS_VENDOR
+	default "hisilicon"
+
+config SYS_BOARD
+	default "emei"
+
+config SYS_SOC
+	default "emei"
+
+config SYS_CONFIG_NAME
+	default "emei"
+
+config MULTIUPG
+	bool "multiupg"
+	default y
+
+config ACTIVE_STANDBY_BOOT
+	bool "active_standby_boot"
+	default y
+
+endif

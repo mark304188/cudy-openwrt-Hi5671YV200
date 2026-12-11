@@ -1,0 +1,77 @@
+#################################################################
+#
+include $(HI_SCRIPT_ENV_PATH)
+#
+ifeq ($(HI_PRODUCT_CHIP_NAME),$(filter $(HI_PRODUCT_CHIP_NAME), tiangong2 tiangong1))
+VERSION =u-boot-2022.07
+else
+VERSION =u-boot-2020.01
+endif
+HI_CURRENT_DIR =$(shell pwd)
+HI_VERSION_DIR =$(HI_CURRENT_DIR)/$(VERSION)
+HI_PRIVATE_PATCH_DIR =$(HI_CURRENT_DIR)/patch_hisi
+HI_COMMON_PATCH_DIR =$(HI_CURRENT_DIR)/patch-$(VERSION)
+HI_HISI_SRC_DIR =$(HI_CURRENT_DIR)/src_hisi/
+HI_SEC_LIB_DIR =$(HI_CURRENT_DIR)/src_hisi/tools/Huawei_Secure_C_Library/
+HI_DDR_TRAINING_DIR = $(HI_CURRENT_DIR)/ddr-training
+
+export HI_ESBC_DIR=$(HI_CURRENT_DIR)/hi-esbc
+export HI_MINI_ESBC_DIR=$(HI_CURRENT_DIR)/hi-mini-esbc
+export HI_EXT_VER_TYPE      ?= $(HI_PRODUCT_VER_TYPE)
+#
+.PHONY:pkg_prebuild
+pkg_prebuild:
+	@echo "---------------u-boot prebuild------------------------"
+	@rm  -rf $(HI_VERSION_DIR); mkdir -p $(HI_VERSION_DIR);
+	@if [ -e $(HI_CHIP_DIR)/u-boot ]; then \
+		cp -rf $(HI_CHIP_DIR)/u-boot/* .; \
+	fi
+	@tar -xf $(HI_VERSION_DIR).tar.bz2;
+	@if [ -e $(HI_PRIVATE_PATCH_DIR) ]; then \
+		cp -rf $(HI_PRIVATE_PATCH_DIR)/. $(HI_VERSION_DIR); \
+	else \
+		cp -rf $(HI_COMMON_PATCH_DIR)/. $(HI_VERSION_DIR); \
+	fi
+	@mkdir -p $(HI_HISI_SRC_DIR)
+	@mkdir -p $(HI_ESBC_DIR)
+	@cp -rf $(HI_UBOOTOS_PATH)/bootloader/uboot/* $(HI_HISI_SRC_DIR);
+
+ifeq ($(HI_PRODUCT_CHIP_NAME), luofu)
+	@-cp -rf $(HI_UBOOTOS_PATH)/bootloader/hi-mini-esbc $(HI_CURRENT_DIR)/;
+endif
+
+ifneq ($(HI_BUILD_SDK_RELEASE),y)
+	@-cp -rf $(HI_UBOOTOS_PATH)/bootloader/hi-esbc/* $(HI_ESBC_DIR);
+endif
+	@echo "---------------ddr-training prebuild------------------------"
+	@mkdir -p $(HI_DDR_TRAINING_DIR)
+	@-cp -rf $(HI_UBOOTOS_PATH)/bootloader/ddr-training/* $(HI_DDR_TRAINING_DIR)/;
+	@-cp -rf $(HI_SECUREC_DIR)/src/* $(HI_DDR_TRAINING_DIR)/lib/Huawei_Secure_C_Library;
+	@-cp -rf $(HI_SECUREC_DIR)/include/* $(HI_DDR_TRAINING_DIR)/include/;
+	@mv $(HI_HISI_SRC_DIR)/switch_hisi/ $(HI_CURRENT_DIR);
+	@cp -rf $(HI_HISI_SRC_DIR)/configs/* $(HI_VERSION_DIR)/configs/;
+ifneq ($(HI_BUILD_SDK_RELEASE),y)
+	@if [ -e $(HI_SOLUTION_DIR)/boot/uboot ]; then \
+		cp -rf $(HI_SOLUTION_DIR)/boot/uboot/src_hisi_dft/ $(HI_HISI_SRC_DIR); \
+	fi
+endif
+	@cp -rf $(HI_SECUREC_DIR)/src/. $(HI_SEC_LIB_DIR);
+ifneq ($(HI_BUILD_SDK_RELEASE),y)
+	@-cp -rf $(HI_SECUREC_DIR)/src/* $(HI_ESBC_DIR)/lib/Huawei_Secure_C_Library;
+	@-cp -rf $(HI_SECUREC_DIR)/include/* $(HI_ESBC_DIR)/include/;
+	@-cp -rf $(HI_SECUREC_DIR)/src/* $(HI_MINI_ESBC_DIR)/lib/Huawei_Secure_C_Library;
+	@-cp -rf $(HI_SECUREC_DIR)/include/* $(HI_MINI_ESBC_DIR)/include/;
+endif
+	@cp -rf $(HI_SECUREC_DIR)/include/. $(HI_CURRENT_DIR)/src_hisi/include/;
+	@sed -i '283,286d' $(HI_CURRENT_DIR)/src_hisi/include/securectype.h;
+	@sed -i '285d' $(HI_CURRENT_DIR)/src_hisi/include/securectype.h;
+ifneq ($(HI_BUILD_SDK_RELEASE),y)
+	@-sed -i '283,286d' $(HI_ESBC_DIR)/include/securectype.h;
+	@-sed -i '285d' $(HI_ESBC_DIR)/include/securectype.h;
+endif
+	@cp -rf $(HI_HISI_BASIC_DIR) $(HI_CURRENT_DIR);
+	@mkdir $(HI_CURRENT_DIR)/basic/include/os/
+	@cp -rf $(HI_CURRENT_DIR)/basic/u-boot/os/* $(HI_CURRENT_DIR)/basic/include/os/;
+	@cp $(HI_CURRENT_DIR)/basic/Makefile.uboot $(HI_CURRENT_DIR)/basic/u-boot/Makefile;
+	@cp -rf $(HI_UBOOTOS_PATH)/bootloader/Makefile.hsan.$(HI_PRODUCT_CHIP_NAME) $(HI_CURRENT_DIR)/Makefile.hsan;
+	@echo "---------------end of makefile.hsan, will be compiled using makefile.hsan.chip-----------------"

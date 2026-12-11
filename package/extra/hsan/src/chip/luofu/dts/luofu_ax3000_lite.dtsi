@@ -1,0 +1,14 @@
+/*
+ * dts file for Hisilicon luofu Development Board
+ *
+ * Copyright (C) 2023-12-27, Hisilicon Ltd.
+ *
+ */
+
+/ {
+	chosen {
+		bootargs = "noinitrd cma=0 console=ttyS0,115200 earlycon maxcpus=2 nr_cpus=2 additional_cpus=1 slub_max_order=0";
+		linux,stdout-path = &uart1;
+		tick-timer = &local_timer;
+	};
+};

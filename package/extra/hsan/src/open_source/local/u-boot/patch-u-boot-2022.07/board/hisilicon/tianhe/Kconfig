@@ -1,0 +1,35 @@
+if TARGET_TIANHE
+
+config HSAN
+	bool "CONFIG_HSAN macro"
+	default y
+
+config DDR_INIT
+	bool "CONFIG_DDR_INIT macro"
+	default n
+
+config CHIP_TIANHE
+	bool "CONFIG_CHIP_TIANHE macro"
+	default y
+
+config SYS_VENDOR
+	default "hisilicon"
+
+config SYS_BOARD
+	default "tianhe"
+
+config SYS_SOC
+	default "tianhe"
+
+config SYS_CONFIG_NAME
+	default "tianhe"
+
+config MULTIUPG
+	bool "multiupg"
+	default n
+
+config ACTIVE_STANDBY_BOOT
+	bool "active_standby_boot"
+	default n
+
+endif

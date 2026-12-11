@@ -1,0 +1,181 @@
+diff -urN a/fs/jffs2/file.c b/fs/jffs2/file.c
+--- a/fs/jffs2/file.c	2024-11-18 22:04:13.569966895 +0800
++++ b/fs/jffs2/file.c	2024-11-18 22:18:20.518449828 +0800
+@@ -138,14 +138,25 @@
+ 	struct page *pg;
+ 	struct inode *inode = mapping->host;
+ 	struct jffs2_inode_info *f = JFFS2_INODE_INFO(inode);
++#ifdef CONFIG_HSAN
+ 	struct jffs2_sb_info *c = JFFS2_SB_INFO(inode->i_sb);
++#endif
+ 	pgoff_t index = pos >> PAGE_SHIFT;
+ 	int ret = 0;
+ 
++#ifndef CONFIG_HSAN
++	pg = grab_cache_page_write_begin(mapping, index, flags);
++	if (!pg)
++		return -ENOMEM;
++	*pagep = pg;
++#endif
+ 	jffs2_dbg(1, "%s()\n", __func__);
+ 
+ 	if (pos > inode->i_size) {
+-		/* Make new hole frag from old EOF to new position */
++		/* Make new hole frag from old EOF to new page */
++#ifndef CONFIG_HSAN
++		struct jffs2_sb_info *c = JFFS2_SB_INFO(inode->i_sb);
++#endif
+ 		struct jffs2_raw_inode ri;
+ 		struct jffs2_full_dnode *fn;
+ 		uint32_t alloc_len;
+@@ -155,8 +166,13 @@
+ 
+ 		ret = jffs2_reserve_space(c, sizeof(ri), &alloc_len,
+ 					  ALLOC_NORMAL, JFFS2_SUMMARY_INODE_SIZE);
++#ifdef CONFIG_HSAN
+ 		if (ret)
+ 			goto out_err;
++#else
++		if (ret)
++			goto out_page;
++#endif
+ 
+ 		mutex_lock(&f->sem);
+ 		memset(&ri, 0, sizeof(ri));
+@@ -186,7 +202,11 @@
+ 			ret = PTR_ERR(fn);
+ 			jffs2_complete_reservation(c);
+ 			mutex_unlock(&f->sem);
++#ifdef CONFIG_HSAN
+ 			goto out_err;
++#else
++			goto out_page;
++#endif
+ 		}
+ 		ret = jffs2_add_full_dnode_to_inode(c, f, fn);
+ 		if (f->metadata) {
+@@ -201,13 +221,18 @@
+ 			jffs2_free_full_dnode(fn);
+ 			jffs2_complete_reservation(c);
+ 			mutex_unlock(&f->sem);
++#ifdef CONFIG_HSAN
+ 			goto out_err;
++#else
++			goto out_page;
++#endif
+ 		}
+ 		jffs2_complete_reservation(c);
+ 		inode->i_size = pos;
+ 		mutex_unlock(&f->sem);
+ 	}
+ 
++#ifdef CONFIG_HSAN
+ 	/*
+ 	 * While getting a page and reading data in, lock c->alloc_sem until
+ 	 * the page is Uptodate. Otherwise GC task may attempt to read the same
+@@ -220,7 +245,7 @@
+ 		goto release_sem;
+ 	}
+ 	*pagep = pg;
+-
++#endif
+ 	/*
+ 	 * Read in the page if it wasn't already present. Cannot optimize away
+ 	 * the whole page write case until jffs2_write_end can handle the
+@@ -230,18 +255,31 @@
+ 		mutex_lock(&f->sem);
+ 		ret = jffs2_do_readpage_nolock(inode, pg);
+ 		mutex_unlock(&f->sem);
++#ifdef CONFIG_HSAN
+ 		if (ret) {
+ 			unlock_page(pg);
+ 			put_page(pg);
+ 			goto release_sem;
+ 		}
++#else
++		if (ret)
++			goto out_page;
++#endif
+ 	}
+ 	jffs2_dbg(1, "end write_begin(). pg->flags %lx\n", pg->flags);
+-
++#ifdef CONFIG_HSAN
+ release_sem:
+ 	mutex_unlock(&c->alloc_sem);
+ out_err:
+ 	return ret;
++#else
++	return ret;
++
++out_page:
++	unlock_page(pg);
++	put_page(pg);
++	return ret;
++#endif
+ }
+ 
+ static int jffs2_write_end(struct file *filp, struct address_space *mapping,
+diff -urN a/fs/jffs2/super.c b/fs/jffs2/super.c
+--- a/fs/jffs2/super.c	2024-11-18 22:04:13.569966895 +0800
++++ b/fs/jffs2/super.c	2024-11-18 22:18:20.518449828 +0800
+@@ -58,6 +58,9 @@
+ 	struct jffs2_inode_info *f = foo;
+ 
+ 	mutex_init(&f->sem);
++#ifdef CONFIG_HSAN
++	f->target = NULL;
++#endif
+ 	inode_init_once(&f->vfs_inode);
+ }
+ 
+diff -urN a/fs/pstore/zone.c b/fs/pstore/zone.c
+--- a/fs/pstore/zone.c	2024-11-18 22:04:14.093977127 +0800
++++ b/fs/pstore/zone.c	2024-11-18 22:18:20.522449904 +0800
+@@ -738,6 +738,9 @@
+ 		hdr->counter = 0;
+ }
+ 
++#ifdef CONFIG_HSAN
++	static char g_zone_buffer[64 * 1024];
++#endif
+ /*
+  * In case zone is broken, which may occur to MTD device, we try each zones,
+  * start at cxt->kmsg_write_cnt.
+@@ -761,17 +764,26 @@
+ 		/* avoid destroying old data, allocate a new one */
+ 		len = zone->buffer_size + sizeof(*zone->buffer);
+ 		zone->oldbuf = zone->buffer;
+-		zone->buffer = kzalloc(len, GFP_ATOMIC);
++#ifdef CONFIG_HSAN
++		zone->buffer = (void *)g_zone_buffer;
++		len = min_t(size_t, len, sizeof(g_zone_buffer));
++		memset(g_zone_buffer, 0, len);
++#else
++		zone->buffer = kzalloc(len, GFP_KERNEL);
+ 		if (!zone->buffer) {
+ 			zone->buffer = zone->oldbuf;
+ 			return -ENOMEM;
+ 		}
++#endif
+ 		zone->buffer->sig = zone->oldbuf->sig;
+ 
+ 		pr_debug("write %s to zone id %d\n", zone->name, zonenum);
+ 		psz_write_kmsg_hdr(zone, record);
+ 		hlen = sizeof(struct psz_kmsg_header);
+ 		size = min_t(size_t, record->size, zone->buffer_size - hlen);
++#ifdef CONFIG_HSAN
++		size = min_t(size_t, size, sizeof(g_zone_buffer) - sizeof(*zone->buffer) - hlen);
++#endif
+ 		ret = psz_zone_write(zone, FLUSH_ALL, record->buf, size, hlen);
+ 		if (likely(!ret || ret != -ENOMSG)) {
+ 			cxt->kmsg_write_cnt = zonenum + 1;
+@@ -784,7 +796,9 @@
+ 
+ 		pr_debug("zone %u may be broken, try next dmesg zone\n",
+ 				zonenum);
++#ifndef CONFIG_HSAN
+ 		kfree(zone->buffer);
++#endif
+ 		zone->buffer = zone->oldbuf;
+ 		zone->oldbuf = NULL;
+ 	}

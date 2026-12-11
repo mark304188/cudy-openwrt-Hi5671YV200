@@ -1,0 +1,13 @@
+. /lib/functions/uci-defaults.sh
+fac_sysinfo="/usr/local/factory/sysinfo"
+board_config_update
+ucidef_set_interface_wan 'eth0'
+ucidef_set_interface_lan 'eth1 eth2 eth3'
+if [ -f $fac_sysinfo ]; then
+    mac=$(cat $fac_sysinfo | grep gateway_mac | cut -d "'" -f2)
+    ucidef_set_interface_macaddr "lan" $mac
+fi
+
+board_config_flush
+
+exit 0

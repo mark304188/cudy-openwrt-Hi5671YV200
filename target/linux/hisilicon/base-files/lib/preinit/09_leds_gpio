@@ -1,0 +1,19 @@
+insmod_gpio_and_leds() {
+	if [ -f /lib/hisilicon/ko/hi_kpinctrl.ko ];then
+		insmod /lib/hisilicon/ko/hi_kpinctrl.ko
+	fi
+
+	if [ -f /lib/modules/`uname -r`/gpio-generic.ko ];then
+		insmod /lib/modules/`uname -r`/gpio-generic.ko
+	fi
+
+	if [ -f /lib/modules/`uname -r`/gpio-dwapb.ko ];then
+		insmod /lib/modules/`uname -r`/gpio-dwapb.ko
+	fi
+
+	if [ -f /lib/modules/`uname -r`/leds-gpio.ko ];then
+		insmod /lib/modules/`uname -r`/leds-gpio.ko
+	fi
+}
+
+boot_hook_add preinit_main insmod_gpio_and_leds

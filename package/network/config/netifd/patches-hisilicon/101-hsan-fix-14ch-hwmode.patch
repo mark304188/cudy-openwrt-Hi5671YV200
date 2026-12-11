@@ -1,0 +1,27 @@
+diff -urN a/scripts/netifd-wireless.sh b/scripts/netifd-wireless.sh
+--- a/scripts/netifd-wireless.sh	2024-12-12 20:04:16.508671345 +0800
++++ b/scripts/netifd-wireless.sh	2024-12-13 09:27:53.807340497 +0800
+@@ -62,6 +62,8 @@
+ 		*)
+ 			if [ "$channel" -gt 14 ]; then
+ 				hwmode=a
++			elif [ "$channel" -eq 14 ]; then
++				hwmode=b
+ 			else
+ 				hwmode=g
+ 			fi
+@@ -69,7 +71,13 @@
+ 	esac
+ 
+ 	case "$band" in
+-		2g) hwmode=g;;
++		2g)
++			if [ "$channel" -eq 14 ]; then
++				hwmode=b
++			else
++				hwmode=g
++			fi
++		;;
+ 		5g|6g) hwmode=a;;
+ 		60g) hwmode=ad;;
+ 		*)

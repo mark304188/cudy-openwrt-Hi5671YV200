@@ -1,0 +1,17 @@
+diff -urN a/scripts/netifd-wireless.sh b/scripts/netifd-wireless.sh
+--- a/scripts/netifd-wireless.sh	2025-06-12 17:09:29.758581200 +0800
++++ b/scripts/netifd-wireless.sh	2025-06-12 14:32:23.051607100 +0800
+@@ -211,8 +211,11 @@
+ 	wireless_set_retry \
+ 
+ wireless_vif_parse_encryption() {
+-	json_get_vars encryption
+-	set_default encryption none
++	local vif="$1"
++	
++	config_get encryption "$vif" encryption none
++	[ "$wds_sta" -eq 1 ] && config_get encryption wds encryption none
++	[ x"$encryption" = x"psk2psk3" ] && encryption=sae-mixed
+ 
+ 	auth_mode_open=1
+ 	auth_mode_shared=0

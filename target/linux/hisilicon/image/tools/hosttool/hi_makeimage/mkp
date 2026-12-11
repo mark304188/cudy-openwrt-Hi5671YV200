@@ -1,0 +1,224 @@
+# !/bin/sh
+source ./tools/hosttool/hi_makeimage/generate_partition_lst.sh
+
+set -e
+
+################ Flash Parameter Configuration ###############
+#ecc bit per 512 byte
+#block size (uint: page)
+ECC_BIT=4
+BLOCK_SIZE=64
+PAGE_SIZE=2048
+OOB_SIZE=64
+
+ecc_reverse_v1_chip_list=("emei" "xiling")
+ECC_REVERSE_VERSION=2
+
+#####################   functions  begin #####################
+# generate 256MB 0xFF padding file
+make_padding_file()
+{
+    PADDING_FF_FILE_PATH=$1
+    rm -fr $PADDING_FF_FILE_PATH
+    echo -n -e '\0377\c' >> $PADDING_FF_FILE_PATH
+    cp $PADDING_FF_FILE_PATH $PADDING_FF_FILE_PATH.tmp
+    count=20
+    for loop in `seq $count`;do
+        cat $PADDING_FF_FILE_PATH     >> $PADDING_FF_FILE_PATH.tmp
+        cat $PADDING_FF_FILE_PATH.tmp >> $PADDING_FF_FILE_PATH
+    done
+    rm $PADDING_FF_FILE_PATH.tmp
+}
+
+# do the padding
+padding_file()
+{
+    PADDING_LEN=$1
+    TARGET_FILE=$2
+    FF_SRC_FILE=$3
+
+    TARGET_TMP_FILE=$FF_SRC_FILE.tmp
+
+    dd if=$FF_SRC_FILE of=$TARGET_TMP_FILE bs=$PADDING_LEN count=1 &> /dev/null
+
+    cat $TARGET_TMP_FILE >> $TARGET_FILE
+    rm -fr $TARGET_TMP_FILE
+}
+
+### check partition list
+check_partition_list()
+{
+    PARTITION_LIST=$1
+    LAST_ADDR=0
+    LAST_LEN=0
+    while read Line
+    do
+        ADDR=$(echo $Line | cut -d ' ' -f 3)
+        LEN=$(echo $Line | cut -d ' ' -f 4)
+
+        if [ "$(printf "%d" "$ADDR")" -ne "$(($LAST_ADDR + $LAST_LEN))" ]; then
+            echo "ERROR: addr $ADDR is not continuous, it may be $LAST_ADDR + $LAST_LEN, please check"
+            rm "$pad_file"
+            rm "$PARTITION_LIST"
+            exit 1
+        fi
+        LAST_ADDR="$ADDR"
+        LAST_LEN="$LEN"
+    done < "$PARTITION_LIST"
+}
+
+### concact file
+concact_file_for_parition()
+{
+    FACTORY_BIN=$1
+    FILEPATH_PREFIX=$2
+    PAD_FILE=$3
+    PARTITION_LIST=$4
+    current_line=0
+    last_non_null_line=0
+
+    ### now concact file handled
+    rm -fr $FACTORY_BIN
+    touch $FACTORY_BIN
+
+    ### find last non-null line
+    while read Line
+    do
+        current_line=$((current_line + 1))
+        FILENAME=`echo $Line | cut -d " " -f 5`
+        if [ "$FILENAME" != "null" ]; then
+            last_non_null_line=$current_line
+        fi
+    done < $PARTITION_LIST
+
+    current_line=0
+    while read Line && [ $current_line -lt $last_non_null_line ]
+    do
+        current_line=$((current_line + 1))
+        ADDR=`echo     $Line | cut -d " " -f 3`
+        LEN=`echo      $Line | cut -d " " -f 4`
+        FILENAME=`echo $Line | cut -d " " -f 5`
+        FILEPATH=$FILEPATH_PREFIX/$FILENAME
+
+        if [ "$FILENAME" == "null" ]; then
+            PAD_SIZE=$((LEN))
+        else
+            FILE_SIZE=`ls -l $FILEPATH | cut -d " " -f 5`
+            PAD_SIZE=$((LEN-FILE_SIZE))
+            cat $FILEPATH >> $FACTORY_BIN
+        fi
+        if [ "$PAD_SIZE" -gt "0" ]; then
+            padding_file $PAD_SIZE $FACTORY_BIN $PAD_FILE
+        fi
+    done < $PARTITION_LIST
+}
+
+#####################   functions  end #####################
+
+top_dir=$1
+chip=$2
+product_name=$3
+build_type=$4
+
+if test -n "$5";then
+    BLOCK_SIZE=$5
+fi
+if test -n "$6";then
+    PAGE_SIZE=$6
+fi
+if test -n "$7";then
+    OOB_SIZE=$7
+fi
+if test -n "$8";then
+    ECC_BIT=$8
+fi
+
+for chip_name in "${ecc_reverse_v1_chip_list[@]}"; do
+    if [[ "$chip" == "$chip_name" ]]; then
+        ECC_REVERSE_VERSION=1;
+        break;
+    fi
+done
+
+pad_file=./.pad.tmp
+images_dir=$top_dir/output
+output_bin_path=$top_dir/output/factory_bin
+
+tmp_partition_list=./partition.list.tmp
+
+########## main process begins
+#################################################
+## filter the partition list file
+rm $tmp_partition_list -f
+get_partitions $chip $images_dir $output_bin_path $tmp_partition_list $BLOCK_SIZE $PAGE_SIZE
+sed -i '/^\n$/d' $tmp_partition_list
+sed -i '/^$/d' $tmp_partition_list
+
+### make FF padding file, size 256MB
+make_padding_file $pad_file
+
+factory_bin=$images_dir/factory.bin
+factory_ecc_oob_bin=$images_dir/factory.ecc.oob.bin
+factory_ecc_oob_reverse_bin=$images_dir/factory.ecc.oob.reverse.bin
+
+addecc_bin=$top_dir/tools/hosttool/hi_makeimage/addecc/hi_addecc
+page_reverse_bin=$top_dir/tools/hosttool/hi_makeimage/page_reverse/hi_page_reverse
+########## main process begins
+#################################################
+### 2. generate pad file make FF padding file, size 128MB
+make_padding_file $pad_file
+
+### 3. concact files with env binary handled
+echo package file......
+#echo "concact_file_and_env $factory_bin $images_dir $pad_file $partition_list"
+check_partition_list $tmp_partition_list
+concact_file_for_parition $factory_bin $images_dir $pad_file $tmp_partition_list
+
+### 4. display results
+echo partition table:
+echo ==============================================
+cat $tmp_partition_list
+echo ==============================================
+### 5. clear tmp files
+cp -f $tmp_partition_list partition.info
+rm $tmp_partition_list
+rm $pad_file
+
+### 6. call addecc proc
+rm -fr $factory_ecc_oob_bin
+echo Add ecc code, it may take a few minutes,please wait......
+
+### call addecc proc
+#addecc parameter description
+#-i input file
+#-o output file
+#-b ecc bit per 512Byte
+#-p pagesize
+#-s oobsize
+${addecc_bin} -i $factory_bin -p $PAGE_SIZE -b $ECC_BIT -s $OOB_SIZE -o $factory_ecc_oob_bin
+
+if [ ! -d $output_bin_path ]; then
+    mkdir -p $output_bin_path
+fi
+
+cp $factory_bin $output_bin_path/
+cp $factory_ecc_oob_bin $output_bin_path/
+
+#reverse parameter description
+#-f target file
+#-e ecc bit per 1024Byte
+#-p pagesize
+#-b blocksize (uint: page)
+#-s oobsize
+if [ "$chip" != "luofu" ]; then
+### 7. reverse 32byte in block0 page0 and page1 to fit the special FMC request
+    echo reverse code, it may take a few seconds,please wait......
+    cp $factory_ecc_oob_bin $factory_ecc_oob_reverse_bin
+    ${page_reverse_bin} -e $((ECC_BIT * 2)) -s $OOB_SIZE -b $BLOCK_SIZE -p $PAGE_SIZE -v $ECC_REVERSE_VERSION -f $factory_ecc_oob_reverse_bin
+    cp $factory_ecc_oob_reverse_bin $output_bin_path/
+else
+    cp $factory_ecc_oob_bin $factory_ecc_oob_reverse_bin
+    cp $factory_ecc_oob_bin $output_bin_path/
+fi
+echo "Ouput Path:"$output_bin_path
+echo "Create factory.bin succeess"

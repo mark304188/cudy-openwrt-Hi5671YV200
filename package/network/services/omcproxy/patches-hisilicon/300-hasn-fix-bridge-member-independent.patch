@@ -1,0 +1,333 @@
+diff -urN a/src/client.c b/src/client.c
+--- a/src/client.c	2025-02-20 22:09:04.835902982 +0800
++++ b/src/client.c	2025-02-20 22:10:46.176617475 +0800
+@@ -38,6 +38,7 @@
+ 	int family = (IN6_IS_ADDR_V4MAPPED(group)) ? AF_INET : AF_INET6;
+ 	int sol = (family == AF_INET) ? SOL_IP : SOL_IPV6;
+ 	char addrbuf[INET6_ADDRSTRLEN];
++	unsigned int numsrc = cnt;
+ 	size_t len = sizeof(struct group_filter) + cnt * sizeof(struct sockaddr_storage);
+ 	struct {
+ 		struct group_filter f;
+@@ -76,7 +77,9 @@
+ 
+ 	int fd = (family == AF_INET) ? client->igmp_fd : client->mld_fd;
+ 	setsockopt(fd, sol, MCAST_LEAVE_GROUP, filter, sizeof(struct group_req));
+-	if (!include || cnt > 0) {
++	
++
++	if (!include || numsrc > 0) {
+ 		if (setsockopt(fd, sol, MCAST_JOIN_GROUP, filter, sizeof(struct group_req))
+ 				&& family == AF_INET && errno == ENOBUFS) {
+ 			L_WARN("proxy: kernel denied joining multicast group. check igmp_max_memberships?");
+diff -urN a/src/groups.c b/src/groups.c
+--- a/src/groups.c	2025-02-20 22:09:04.835902982 +0800
++++ b/src/groups.c	2025-02-20 22:11:01.380724817 +0800
+@@ -45,10 +45,60 @@
+ 		querier_remove_source(group, s);
+ }
+ 
++// Remove a source-definition for a group
++static void group_remove_member(struct group *group, struct group_member *member)
++{
++	--group->member_count;
++	list_del(&member->head);
++	free(member);
++}
++
++static void group_clear_expired_members(struct group *group, omgp_time_t now)
++{
++	struct group_member *m, *n;
++	list_for_each_entry_safe(m, n, &group->members, head) {
++		if (m->include_until < now) {
++			group_remove_member(group, m);
++		}
++	}
++}
++// Clear all sources of a certain group
++static void group_clear_members(struct group *group)
++{
++	struct group_member *s, *n;
++	list_for_each_entry_safe(s, n, &group->members, head) {
++		group_remove_member(group, s);
++	}
++}
++
++// Get source-object for a given source, create if requested
++static struct group_member* group_get_or_create_member(struct group *group, const struct in6_addr *addr, bool *created)
++{
++	struct group_member *c, *member = NULL;
++	group_for_each_member(c, group) {
++		if (IN6_ARE_ADDR_EQUAL(&c->addr, addr)) {
++			member = c;
++			break;
++		}
++	}
++
++	if (!member && created && (member = calloc(1, sizeof(*member)))) {
++		member->addr = *addr;
++		list_add_tail(&member->head, &group->members);
++		++group->member_count;
++		*created = true;
++	} else if (created) {
++		*created = false;
++	}
++
++	return member;
++}
++
+ // Remove a group and all associated sources from the group state
+ static void querier_remove_group(struct groups *groups, struct group *group, omgp_time_t now)
+ {
+ 	querier_clear_sources(group);
++	group_clear_members(group);
+ 	group->exclude_until = 0;
+ 
+ 	if (groups->cb_update)
+@@ -65,7 +115,6 @@
+ 	struct groups_config *cfg = IN6_IS_ADDR_V4MAPPED(&group->addr) ? &groups->cfg_v4 : &groups->cfg_v6;
+ 	omgp_time_t llqi = now + cfg->last_listener_query_interval;
+ 	omgp_time_t llqt = now + (cfg->last_listener_query_interval * cfg->last_listener_query_count);
+-
+ 	// Handle group and source-specific query retransmission
+ 	struct list_head suppressed = LIST_HEAD_INIT(suppressed);
+ 	struct list_head unsuppressed = LIST_HEAD_INIT(unsuppressed);
+@@ -210,6 +259,7 @@
+ 		avl_insert(&groups->groups, &group->node);
+ 
+ 		INIT_LIST_HEAD(&group->sources);
++		INIT_LIST_HEAD(&group->members);
+ 		*created = true;
+ 	} else if (created) {
+ 		*created = false;
+@@ -290,7 +340,7 @@
+ // Update state of a given group (on reception of node's IGMP/MLD packets)
+ void groups_update_state(struct groups *groups,
+ 		const struct in6_addr *groupaddr,
+-		const struct in6_addr *addrs, size_t len,
++		const struct in6_addr *addrs, size_t len, const struct in6_addr *srcaddr,
+ 		enum groups_update update)
+ {
+ 	bool created = false, changed = false;
+@@ -303,7 +353,7 @@
+ 		L_ERR("querier_state: failed to allocate group for %s", addrbuf);
+ 		return;
+ 	}
+-
++	
+ 	if (created)
+ 		changed = true;
+ 
+@@ -335,7 +385,7 @@
+ 		update = (update == UPDATE_DONE) ? UPDATE_TO_IN : UPDATE_IS_EXCLUDE;
+ 		len = 0;
+ 	}
+-
++	
+ 	bool include = group->exclude_until <= now;
+ 	bool is_include = update == UPDATE_IS_INCLUDE || update == UPDATE_TO_IN || update == UPDATE_ALLOW;
+ 
+@@ -343,6 +393,24 @@
+ 	omgp_time_t mali = now + (cfg->robustness * cfg->query_interval) + cfg->query_response_interval;
+ 	omgp_time_t llqt = now + (cfg->last_listener_query_interval * llqc);
+ 
++	inet_ntop(AF_INET6, srcaddr, addrbuf, sizeof(addrbuf));
++
++	if (update == UPDATE_TO_IN) {
++		struct group_member* member = group_get_or_create_member(group, srcaddr, NULL);
++		if (member != NULL) {
++			group_remove_member(group, member);
++		}
++		group_clear_expired_members(group, now);
++		if (group->member_count != 0) {
++			return;
++		}
++	} else {
++		struct group_member* member = group_get_or_create_member(group, srcaddr, &created);
++		if (member != NULL) {
++			member->include_until = mali;
++		}
++	}
++
+ 	// RFC 3810 7.4
+ 	struct list_head saved = LIST_HEAD_INIT(saved);
+ 	struct list_head queried = LIST_HEAD_INIT(queried);
+@@ -356,7 +424,7 @@
+ 		} else {
+ 			bool query = false;
+ 			if (!source) {
+-				groups_update_state(groups, groupaddr, NULL, 0, false);
++				groups_update_state(groups, groupaddr, NULL, 0, srcaddr, false);
+ 				L_WARN("querier: failed to allocate source for %s, fallback to ASM", addrbuf);
+ 				return;
+ 			}
+diff -urN a/src/groups.h b/src/groups.h
+--- a/src/groups.h	2025-02-20 22:09:04.835902982 +0800
++++ b/src/groups.h	2025-02-20 22:11:07.320766763 +0800
+@@ -35,9 +35,18 @@
+ 	omgp_time_t compat_v1_until;
+ 	omgp_time_t next_generic_transmit;
+ 	omgp_time_t next_source_transmit;
++
++	struct list_head members; /* 针对桥设备下的成员 */
++	size_t member_count;
+ 	int retransmit;
+ };
+ 
++struct group_member {
++	struct list_head head;
++	struct in6_addr addr;
++	omgp_time_t include_until;
++};
++
+ struct group_source {
+ 	struct list_head head;
+ 	struct in6_addr addr;
+@@ -60,6 +69,7 @@
+ 	struct uloop_timeout timer;
+ 	size_t source_limit;
+ 	size_t group_limit;
++	size_t member_limit;
+ 	void (*cb_query)(struct groups *g, const struct in6_addr *addr,
+ 			const struct list_head *sources, bool suppress);
+ 	void (*cb_update)(struct groups *g, struct group *group, omgp_time_t now);
+@@ -94,7 +104,7 @@
+ 
+ void groups_update_state(struct groups *groups,
+ 		const struct in6_addr *groupaddr,
+-		const struct in6_addr *addrs, size_t len,
++		const struct in6_addr *addrs, size_t len, const struct in6_addr *srcaddr,
+ 		enum groups_update update);
+ 
+ void groups_synthesize_events(struct groups *groups);
+@@ -121,6 +131,9 @@
+ 	list_for_each_entry(source, &group->sources, head) \
+ 		if (source_is_included(source, time) == group_is_included(group, time))
+ 
++#define group_for_each_member(member, group) \
++	list_for_each_entry(member, &(group)->members, head)
++
+ const struct group* groups_get(struct groups *groups, const struct in6_addr *addr);
+ bool groups_includes_group(struct groups *groups, const struct in6_addr *addr,
+ 		const struct in6_addr *src, omgp_time_t time);
+diff -urN a/src/igmp.c b/src/igmp.c
+--- a/src/igmp.c	2025-02-20 22:09:04.835902982 +0800
++++ b/src/igmp.c	2025-02-20 22:11:13.672811624 +0800
+@@ -35,7 +35,7 @@
+ }
+ 
+ // Handle an IGMP-record from an IGMP-packet (called by igmp_receive)
+-static ssize_t igmp_handle_record(struct groups *groups, const uint8_t *data, size_t len)
++static ssize_t igmp_handle_record(struct groups *groups, const uint8_t *data, size_t len, const struct in6_addr *srcaddr)
+ {
+ 	struct igmpv3_grec *r = (struct igmpv3_grec*)data;
+ 
+@@ -56,7 +56,7 @@
+ 		for (size_t i = 0; i < nsrc; ++i)
+ 			querier_map(&sources[i], r->grec_src[i]);
+ 
+-		groups_update_state(groups, &addr, sources, nsrc, r->grec_type);
++		groups_update_state(groups, &addr, sources, nsrc, srcaddr, r->grec_type);
+ 	}
+ 
+ 	return read;
+@@ -76,19 +76,15 @@
+ 
+ 	if (igmp->type == IGMP_HOST_MEMBERSHIP_QUERY) {
+ 		struct igmpv3_query *query = (struct igmpv3_query*)igmp;
+-
+ 		if (len != sizeof(*igmp) && ((size_t)len < sizeof(*query) ||
+ 				(size_t)len < sizeof(*query) + ntohs(query->nsrcs) * sizeof(struct in_addr)))
+ 			return;
+-
+ 		if (query->group && !igmp_is_valid_group(query->group))
+ 			return;
+-
+ 		// Setup query target address
+ 		struct in_addr addr;
+ 		if (mrib_igmp_source(mrib, &addr))
+ 			return;
+-
+ 		bool suppress = false;
+ 		size_t nsrc = 0;
+ 		int robustness = 2;
+@@ -139,9 +135,10 @@
+ 		uint8_t *ibuf = (uint8_t*)igmp;
+ 		size_t count = ntohs(report->ngrec);
+ 		size_t offset = sizeof(*report);
+-
++		struct in6_addr addr;
++		querier_map(&addr, from->sin_addr.s_addr);
+ 		while (count > 0 && offset < len) {
+-			ssize_t read = igmp_handle_record(&q->groups, &ibuf[offset], len - offset);
++			ssize_t read = igmp_handle_record(&q->groups, &ibuf[offset], len - offset, &addr);
+ 			if (read < 0)
+ 				break;
+ 
+@@ -154,8 +151,9 @@
+ 
+ 		if (!igmp_is_valid_group(igmp->group))
+ 			return;
+-
+-		groups_update_state(&q->groups, &group, NULL, 0,
++		struct in6_addr addr;
++		querier_map(&addr, from->sin_addr.s_addr);
++		groups_update_state(&q->groups, &group, NULL, 0, &addr,
+ 				(igmp->type == IGMPV2_HOST_MEMBERSHIP_REPORT) ? UPDATE_REPORT :
+ 				(igmp->type == IGMP_HOST_MEMBERSHIP_REPORT) ? UPDATE_REPORT_V1 : UPDATE_DONE);
+ 	}
+diff -urN a/src/mld.c b/src/mld.c
+--- a/src/mld.c	2025-02-20 22:09:04.835902982 +0800
++++ b/src/mld.c	2025-02-20 22:11:20.812862058 +0800
+@@ -49,7 +49,7 @@
+ }
+ 
+ // Handle Multicast Address Record from MLD-Packets (called by mld_receive)
+-static ssize_t mld_handle_record(struct groups *groups, const uint8_t *data, size_t len)
++static ssize_t mld_handle_record(struct groups *groups, const uint8_t *data, size_t len, const struct in6_addr *srcaddr)
+ {
+ 	struct mld_record {
+ 		uint8_t type;
+@@ -68,7 +68,7 @@
+ 		return -1;
+ 
+ 	if (r->type >= UPDATE_IS_INCLUDE && r->type <= UPDATE_BLOCK && mld_is_valid_group(&r->addr))
+-		groups_update_state(groups, &r->addr, r->sources, nsrc, r->type);
++		groups_update_state(groups, &r->addr, r->sources, nsrc, srcaddr, r->type);
+ 
+ 	return read;
+ }
+@@ -142,7 +142,7 @@
+ 		ssize_t offset = sizeof(*mld_report);
+ 
+ 		while (count > 0 && offset < (ssize_t)len) {
+-			ssize_t read = mld_handle_record(&q->groups, &buf[offset], len - offset);
++			ssize_t read = mld_handle_record(&q->groups, &buf[offset], len - offset, &from->sin6_addr);
+ 			if (read < 0)
+ 				break;
+ 
+@@ -154,7 +154,7 @@
+ 		if (len != 24 || !mld_is_valid_group(&hdr->mld_addr))
+ 			return;
+ 
+-		groups_update_state(&q->groups, &hdr->mld_addr, NULL, 0,
++		groups_update_state(&q->groups, &hdr->mld_addr, NULL, 0, &from->sin6_addr,
+ 				(hdr->mld_icmp6_hdr.icmp6_type == MLD_LISTENER_REPORT) ? UPDATE_REPORT : UPDATE_DONE);
+ 	}
+ 	uloop_timeout_set(&q->timeout, 0);
+diff -urN a/src/proxy.c b/src/proxy.c
+--- a/src/proxy.c	2025-02-20 22:09:04.835902982 +0800
++++ b/src/proxy.c	2025-02-20 22:11:53.193090869 +0800
+@@ -92,10 +92,11 @@
+ 		bool include, const struct in6_addr *sources, size_t len)
+ {
+ 	struct proxy_downlink *iface = container_of(user, struct proxy_downlink, iface);
+-	if (proxy_match_scope(iface->flags, group))
++	if (proxy_match_scope(iface->flags, group)) {
+ 		client_set(&iface->client, group, include, sources, len);
+ 		int ifindex = iface->client.ifindex;
+ 		mrib_flush_by_group(ifindex, group);
++	}
+ }
+ 
+ // Remove proxy with given name

@@ -1,0 +1,80 @@
+diff -urN a/src/mrib.c b/src/mrib.c
+--- a/src/mrib.c	2025-01-06 17:54:45.182193673 +0800
++++ b/src/mrib.c	2025-01-06 17:35:54.215279656 +0800
+@@ -45,6 +45,7 @@
+ 	struct in6_addr group;
+ 	struct in6_addr source;
+ 	omgp_time_t valid_until;
++	bool valid_flag;
+ };
+ 
+ struct mrib_iface {
+@@ -194,7 +195,7 @@
+ 		route->group = *group;
+ 		route->source = *source;
+ 		route->valid_until = omgp_time() + MRIB_DEFAULT_LIFETIME * OMGP_TIME_PER_SECOND;
+-
++		route->valid_flag = (filter > 0);
+ 		if (list_empty(&iface->routes))
+ 			uloop_timeout_set(&iface->timer, MRIB_DEFAULT_LIFETIME * OMGP_TIME_PER_SECOND);
+ 
+@@ -720,7 +721,30 @@
+ 
+ 	return (found) ? 0 : -ENOENT;
+ }
++int mrib_flush_by_group(int ifindex, const struct in6_addr *group)
++{
++	if (group == NULL) {
++		return -errno;
++	}
++	struct mrib_iface *iface = mrib_get_iface(ifindex);
++	if (!iface)
++		return -errno;
+ 
++	bool found = false;
++	struct mrib_route *route, *n;
++	list_for_each_entry_safe(route, n, &iface->routes, head) {
++		if (IN6_ARE_ADDR_EQUAL(&route->group, group) && (route->valid_flag == false)) {
++			route->valid_until = 0;
++			list_del(&route->head);
++			list_add(&route->head, &iface->routes);
++			found = true;
++		}
++	}
++	if (found)
++		mrib_clean(&iface->timer);
++
++	return (found) ? 0 : -ENOENT;
++}
+ // Add an interface to the filter
+ int mrib_filter_add(mrib_filter *filter, struct mrib_user *user)
+ {
+diff -urN a/src/mrib.h b/src/mrib.h
+--- a/src/mrib.h	2025-01-06 17:56:20.682980779 +0800
++++ b/src/mrib.h	2025-01-06 17:56:36.991112779 +0800
+@@ -91,3 +91,4 @@
+ // Get source address
+ int mrib_mld_source(struct mrib_querier *q, struct in6_addr *source);
+ int mrib_igmp_source(struct mrib_querier *q, struct in_addr *source);
++int mrib_flush_by_group(int ifindex, const struct in6_addr *group);
+diff -urN a/src/proxy.c b/src/proxy.c
+--- a/src/proxy.c	2021-11-04 20:50:44.000000000 +0800
++++ b/src/proxy.c	2025-01-06 17:37:33.463804415 +0800
+@@ -94,6 +94,8 @@
+ 	struct proxy_downlink *iface = container_of(user, struct proxy_downlink, iface);
+ 	if (proxy_match_scope(iface->flags, group))
+ 		client_set(&iface->client, group, include, sources, len);
++		int ifindex = iface->client.ifindex;
++		mrib_flush_by_group(ifindex, group);
+ }
+ 
+ // Remove proxy with given name
+@@ -126,7 +128,7 @@
+ {
+ 	struct proxy *proxy = NULL, *p;
+ 	list_for_each_entry(p, &proxies, head)
+-		if (proxy->ifindex == uplink)
++		if (p->ifindex == uplink)
+ 			proxy = p;
+ 
+ 	if (proxy && (downlinks_cnt == 0 ||

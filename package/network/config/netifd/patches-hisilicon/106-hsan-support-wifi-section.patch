@@ -1,0 +1,11 @@
+diff -urN a/wireless.c b/wireless.c
+--- a/wireless.c	2025-02-21 16:46:05.860694572 +0800
++++ b/wireless.c	2025-02-21 16:47:41.404841319 +0800
+@@ -195,6 +195,7 @@
+ 	vlist_for_each_element(&wdev->interfaces, vif, node) {
+ 		i = blobmsg_open_table(&b, vif->name);
+ 		vif_config_add_bridge(&b, vif->network, up);
++		blobmsg_add_string(&b, "section", vif->section);
+ 		put_container(&b, vif->config, "config");
+ 		if (vif->data)
+ 			blobmsg_add_blob(&b, vif->data);

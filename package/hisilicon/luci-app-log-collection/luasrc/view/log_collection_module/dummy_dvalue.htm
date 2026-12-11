@@ -1,0 +1,15 @@
+<%+cbi/valueheader%>
+<style>
+	span {
+		margin-top: 20px;
+		margin-bottom: 10px;
+	}
+</style>
+
+<span style="color: black ">
+<%
+	local val = self:cfgvalue(section) or self.default or ""
+	write(pcdata(val))
+%>
+</span>
+<%+cbi/valuefooter%>

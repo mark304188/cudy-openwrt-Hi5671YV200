@@ -1,0 +1,54 @@
+diff -urN a/scripts/gcc-plugin.sh b/scripts/gcc-plugin.sh
+--- a/scripts/gcc-plugin.sh	1970-01-01 08:00:00.000000000 +0800
++++ b/scripts/gcc-plugin.sh	2024-11-18 22:18:20.586451148 +0800
+@@ -0,0 +1,21 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0
++
++set -e
++
++srctree=$(dirname "$0")
++
++gccplugins_dir=$($* -print-file-name=plugin)
++
++# we need a c++ compiler that supports the designated initializer GNU extension
++#CONFIG_HSAN
++#$HOSTCC -c -x c++ -std=gnu++98 - -fsyntax-only -I $srctree/gcc-plugins -I $gccplugins_dir/include 2>/dev/null <<EOF
++$CC -c -x c++ -std=gnu++98 - -fsyntax-only -I $srctree/gcc-plugins -I $gccplugins_dir/include 2>/dev/null <<EOF
++#include "gcc-common.h"
++class test {
++public:
++	int test;
++} test = {
++	.test = 1
++};
++EOF
+diff -urN a/scripts/Makefile b/scripts/Makefile
+--- a/scripts/Makefile	2024-11-18 22:12:01.259078634 +0800
++++ b/scripts/Makefile	2024-11-18 22:18:20.586451148 +0800
+@@ -21,7 +21,7 @@
+ HOSTCFLAGS_sign-file.o = $(CRYPTO_CFLAGS)
+ HOSTLDLIBS_sign-file = $(CRYPTO_LIBS)
+ HOSTCFLAGS_extract-cert.o = $(CRYPTO_CFLAGS)
+-HOSTLDLIBS_extract-cert = $(CRYPTO_LIBS)
++HOSTLDLIBS_extract-cert = $(CRYPTO_LIBS) -lpthread
+ 
+ ifdef CONFIG_UNWINDER_ORC
+ ifeq ($(ARCH),x86_64)
+diff -urN a/scripts/mod/modpost.c b/scripts/mod/modpost.c
+--- a/scripts/mod/modpost.c	2024-11-18 22:04:23.062152226 +0800
++++ b/scripts/mod/modpost.c	2024-11-18 22:18:20.586451148 +0800
+@@ -426,9 +426,13 @@
+ 		s = new_symbol(name, mod, export);
+ 	} else if (!external_module || s->module->is_vmlinux ||
+ 		   s->module == mod) {
++//#ifdef CONFIG_HSAN
++/*
+ 		warn("%s: '%s' exported twice. Previous export was in %s%s\n",
+ 		     mod->name, name, s->module->name,
+ 		     s->module->is_vmlinux ? "" : ".ko");
++*/
++//#endif
+ 		return s;
+ 	}
+ 

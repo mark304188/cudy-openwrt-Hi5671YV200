@@ -1,0 +1,34 @@
+compass diagubuswrite 5 0x52 9356
+compass diagubuswrite 5 0x54 92e0
+compass diagubuswrite 5 0x56 de44
+compass diagubuswrite 5 0x58 1ed4
+compass diagubuswrite 5 0x5a 5fbc
+compass diagubuswrite 5 0x5c 145d
+compass diagubuswrite 5 0x5e b4a0
+compass diagubuswrite 5 0x60 e25c
+compass diagubuswrite 5 0x62 e732
+compass diagubuswrite 5 0x64 278d
+compass diagubuswrite 5 0x66 7db1
+compass diagubuswrite 5 0x68 f8ab
+compass diagubuswrite 5 0x6a ebc3
+compass diagubuswrite 5 0x6c e1db
+compass diagubuswrite 5 0x6e b15c
+compass diagubuswrite 5 0x70 48a7
+
+compass diagubuswrite 5 0x72 9356
+compass diagubuswrite 5 0x74 92e0
+compass diagubuswrite 5 0x76 de44
+compass diagubuswrite 5 0x78 1ed4
+compass diagubuswrite 5 0x7a 5fbc
+compass diagubuswrite 5 0x7c 145d
+compass diagubuswrite 5 0x7e b4a0
+compass diagubuswrite 5 0x80 e25c
+compass diagubuswrite 5 0x82 e732
+compass diagubuswrite 5 0x84 278d
+compass diagubuswrite 5 0x86 7db1
+compass diagubuswrite 5 0x88 f8ab
+compass diagubuswrite 5 0x8a ebc3
+compass diagubuswrite 5 0x8c e1db
+compass diagubuswrite 5 0x8e b15c
+compass diagubuswrite 5 0x90 48a7
+

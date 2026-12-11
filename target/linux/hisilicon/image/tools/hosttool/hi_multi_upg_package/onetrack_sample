@@ -1,0 +1,53 @@
+#! /bin/sh
+
+HI_CUR_DIR=`pwd`
+HI_CHIP_NAME=$1
+HI_PRODUCT_CLASS=$2
+HI_BUILD_TYPE=$3
+HI_ROOTFS_RW=$4
+
+HI_ROOT_DIR=${HI_CUR_DIR}/../../../../..
+HSAN_OUTPUT_DIR=${HI_ROOT_DIR}/output/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}
+HSAN_TMP_DIR=${HI_ROOT_DIR}/tmp/${HI_CHIP_NAME}_${HI_PRODUCT_CLASS}_${HI_BUILD_TYPE}
+HSAN_MIDDLEWARE_DIR=${HSAN_OUTPUT_DIR}/middleware
+
+HSAN_VERSION_INFO_XML=${HSAN_OUTPUT_DIR}/rootfs/config/conf/cfm/sysinfo.xml
+
+SOFTWARE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sdk_version | cut -d "\"" -f 2`
+PKG_RELEASE_VERSION=`cat ${HSAN_VERSION_INFO_XML} | grep sw_version | cut -d "\"" -f 2`
+VENDOR_ID=`cat ${HSAN_VERSION_INFO_XML} | grep vendor_id | cut -d "\"" -f 2`
+
+HSAN_ATF_DIR=${HSAN_TMP_DIR}/open_source/local/atf/arm-trusted-firmware-2.7/build/hsan/debug/
+if [[ $HI_CHIP_NAME =~ tiangong0|tiangong2 ]];then
+    cp ${HSAN_ATF_DIR}/bl31.bin ${HI_CUR_DIR}/atf.bin
+fi
+cp ${HSAN_OUTPUT_DIR}/images/uImage ${HI_CUR_DIR}/
+cp ${HSAN_OUTPUT_DIR}/images/${HI_CHIP_NAME}.dtb ${HI_CUR_DIR}/
+cp ${HSAN_OUTPUT_DIR}/images/dtbo.img ${HI_CUR_DIR}/
+cp ${HSAN_MIDDLEWARE_DIR}/rootfs.basic.${HI_ROOTFS_RW} ${HI_CUR_DIR}/
+cp ${HSAN_MIDDLEWARE_DIR}/rootfs.overlay.${HI_ROOTFS_RW} ${HI_CUR_DIR}/
+cp ${HSAN_OUTPUT_DIR}/images/fwk.jffs2 ${HI_CUR_DIR}/
+cp ${HSAN_TMP_DIR}/tools/hosttool/mkp/ubinize_rootfs_${HI_ROOTFS_RW}.cfg ${HI_CUR_DIR}/
+
+echo "****** make hsan kernel ******"
+./hi_onetrack_pkger -t 20002 -i uImg emei-xiling ./uImage \
+                             -i dtb ${HI_CHIP_NAME} ./${HI_CHIP_NAME}.dtb \
+                             -i dtbo ${HI_CHIP_NAME} ./dtbo.img \
+                             -o ./test_kernel.images
+
+echo "****** make hsan rootfs ******"
+./hi_onetrack_pkger -t 20003 -i basic emei-xiling ./rootfs.basic.${HI_ROOTFS_RW} \
+                             -i overlay ${HI_CHIP_NAME} ./rootfs.overlay.${HI_ROOTFS_RW} \
+                             -i cfg ${HI_CHIP_NAME} ./ubinize_rootfs_${HI_ROOTFS_RW}.cfg \
+                             -o ./test_rtfs.images
+
+echo "****** make hsan fwk ******"
+./hi_onetrack_pkger -t 20006 -i fwk emei-xiling ./fwk.jffs2 \
+                             -o ./test_fwk.images
+
+echo "****** make onetrack bin ******"
+./hi_pkger -f ${VENDOR_ID} -z "cmcc" -y "jffs2" -c "one_track" -p ${HI_PRODUCT_CLASS} -v ${PKG_RELEASE_VERSION} \
+           -t 20002 ${SOFTWARE_VERSION} ./test_kernel.images \
+           -t 20003 ${SOFTWARE_VERSION} ./test_rtfs.images \
+           -t 20006 ${SOFTWARE_VERSION} ./test_fwk.images \
+           -o ./onetrack_test.bin -a

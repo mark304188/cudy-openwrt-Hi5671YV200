@@ -1,0 +1,15 @@
+diff -urN a/system-linux.c b/system-linux.c
+--- a/system-linux.c	2025-02-26 10:33:56.470434842 +0800
++++ b/system-linux.c	2025-02-26 15:42:51.873901314 +0800
+@@ -887,6 +887,11 @@
+ 		system_bridge_set_multicast_router(dev, buf);
+ 	}
+ 
++	if (bridge->settings.flags & DEV_OPT_MULTICAST_FAST_LEAVE &&
++	    bridge->settings.multicast_fast_leave) {
++		system_bridge_set_multicast_fast_leave(dev, "1");
++	}
++	
+ 	if (dev->settings.flags & DEV_OPT_MULTICAST_FAST_LEAVE &&
+ 	    dev->settings.multicast_fast_leave)
+ 		system_bridge_set_multicast_fast_leave(dev, "1");
